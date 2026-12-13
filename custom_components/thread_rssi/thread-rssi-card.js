@@ -5,7 +5,7 @@
 
   const en = {
     border_routers: "Border routers", issues: "Issues", issuesHint: "Show only devices with issues",
-    noIssues: "No issues found", routerDirection: "dBm at router / at neighbour",
+    noIssues: "No issues found", routerRx: "At router",
     connected: "Child devices", otherRadio: "Other radio neighbours", online: "Online", minimum: "Weakest",
     sleepy: "Sleepy", router: "Router", border_router: "Border router", leader: "Leader",
     end_device: "End device", reed: "Router-capable end device", detached: "Detached", unknown: "No reading",
@@ -17,12 +17,12 @@
     types: { border_router: "Border routers", repeater: "Repeaters", blind: "Blinds",
       smoke_detector: "Smoke detectors", other: "Other devices" },
     devices: "Devices", links: "Links", none: "No matches", waiting: "No Thread RSSI sensors found",
-    direction: "dBm at device / at neighbour", more: "Show details",
+    received: "Signal received (dBm)", deviceRx: "At device", peerRx: "At neighbour", more: "Show details",
     parent: "Parent", nextHop: "Likely hop to",
     routeHint: "Estimated from the routing table. Actual packet paths can vary.",
     radio: "Radio neighbours", noRouters: "No border routers found",
     observed: "Weakest measured signal, including reports from neighbours. Some links are measured in only one direction.",
-    help: "Weaker direction sets the colour", noValue: "No value",
+    help: "Bars show the lower reading (−79 is weaker than −58).", noValue: "No value",
     readings: "Readings", atDevice: "Signal at device", atPeer: "Signal at neighbour",
     child: "Child", atChild: "at child", atNeighbour: "at neighbour", history: "Signal history · 24 h",
     follows: "History follows the end device across parent changes.",
@@ -32,14 +32,14 @@
     unconfirmed: "Unconfirmed", parentOnly: "Reported by router only", oneSided: "One-sided",
     conflict: "Reports disagree", lost: "Link no longer reported", switchSide: "Switch endpoint",
     focusIssues: "Highlight issues", close: "Close", showHistory: "View signal history",
-    receiver: "Receiver", atEnd: "Colour at each end shows received signal", reports: "Reports",
+    receiver: "Receiver", atEnd: "Each colour shows the signal at the receiver", reports: "Reports",
     coverage: "Only reported links are shown. Spacing does not indicate distance.",
     likely: "Likely first hop towards", offlineCount: "offline", deviceCount: "devices", singleDevice: "device", linkCount: "links", singleLink: "link", singleChild: "child device",
     noHistory: "Signal history unavailable", noRadio: "Local network connection without radio readings",
   };
   const de = {
     border_routers: "Border Router", issues: "Probleme", issuesHint: "Nur Geräte mit Problemen anzeigen",
-    noIssues: "Keine Probleme gefunden", routerDirection: "dBm am Router / am Nachbarn",
+    noIssues: "Keine Probleme gefunden", routerRx: "Am Router",
     connected: "Endgeräte", otherRadio: "Weitere Funknachbarn", online: "Online", minimum: "Schwächstes Signal",
     sleepy: "Schlafend", router: "Router", border_router: "Border Router", leader: "Leader",
     end_device: "Endgerät", reed: "Routerfähiges Endgerät", detached: "Getrennt", unknown: "Kein Messwert",
@@ -51,12 +51,12 @@
     types: { border_router: "Border Router", repeater: "Repeater", blind: "Jalousien",
       smoke_detector: "Rauchmelder", other: "Weitere Geräte" },
     devices: "Geräte", links: "Verbindungen", none: "Keine Treffer", waiting: "Keine Thread-RSSI-Sensoren gefunden",
-    direction: "dBm am Gerät / am Nachbarn", more: "Details anzeigen",
+    received: "Empfangssignal (dBm)", deviceRx: "Am Gerät", peerRx: "Am Nachbarn", more: "Details anzeigen",
     parent: "Parent", nextHop: "Vermutlicher Hop zu",
     routeHint: "Aus der Routingtabelle abgeleitet. Einzelne Pakete können andere Wege nehmen.",
     radio: "Funknachbarn", noRouters: "Keine Border Router gefunden",
     observed: "Schwächstes gemessenes Signal einschließlich der Meldungen von Nachbarn. Einige Verbindungen sind nur einseitig messbar.",
-    help: "Die schwächere Richtung bestimmt die Farbe", noValue: "Kein Wert",
+    help: "Die Balken zeigen den niedrigeren Wert (−79 ist schwächer als −58).", noValue: "Kein Wert",
     readings: "Messwerte", atDevice: "Signal am Gerät", atPeer: "Signal am Nachbarn",
     child: "Endgerät", atChild: "am Endgerät", atNeighbour: "am Nachbarn", history: "Signalverlauf · 24 h",
     follows: "Der Verlauf folgt dem Endgerät bei einem Wechsel des Parents.",
@@ -66,7 +66,7 @@
     unconfirmed: "Unbestätigt", parentOnly: "Nur vom Router gemeldet", oneSided: "Einseitig",
     conflict: "Abweichende Messungen", lost: "Verbindung nicht mehr gemeldet", switchSide: "Seite wechseln",
     focusIssues: "Probleme hervorheben", close: "Schließen", showHistory: "Signalverlauf anzeigen",
-    receiver: "Empfänger", atEnd: "Farbe je Ende zeigt das empfangene Signal", reports: "Meldungen",
+    receiver: "Empfänger", atEnd: "Die Farbe zeigt die Signalstärke beim Empfänger", reports: "Meldungen",
     coverage: "Nur gemeldete Verbindungen. Abstände entsprechen keiner Entfernung.",
     likely: "Vermutlicher erster Hop zu", offlineCount: "offline", deviceCount: "Geräte", singleDevice: "Gerät", linkCount: "Verbindungen", singleLink: "Verbindung", singleChild: "Endgerät",
     noHistory: "Signalverlauf nicht verfügbar", noRadio: "Lokales Netzwerk ohne Funkwerte",
@@ -180,43 +180,61 @@
   const publicName = value => validId(value) && !/^\? [0-9a-f]{16}$/i.test(value) ? value : null;
 
   // Use one display name per identity across views, including neighbours without a status sensor.
-  function displayNames(sources, aliases, t) {
-    const original = new Map(), names = new Map(), counts = new Map();
+  function displayNames(sources, aliases, t, hass) {
+    const labels = new Map(), counts = new Map(), rawNames = new Map();
     const label = name => publicName(aliases.get(name) ?? name) ?? t.unknownNeighbour;
-    for (const { attributes: a } of sources) {
-      if (validId(a.thread_rssi_id)) original.set(a.thread_rssi_id, a.device || a.friendly_name || t.unnamed);
+    const full = (name, area) => area ? name + " · " + area : name;
+    function add(id, raw, entityId) {
+      if (!validId(id) || labels.has(id)) return;
+      const entity = hass.entities?.[entityId];
+      const device = hass.devices?.[entity?.device_id];
+      const areaId = entity?.area_id ?? device?.area_id ?? hass.devices?.[device?.parent_device_id]?.area_id;
+      const area = hass.areas?.[areaId]?.name;
+      const registered = device?.name_by_user || device?.name;
+      // Only remove the integration's duplicate suffix when the registry confirms the original.
+      const suffix = raw?.match(/ · #\d+$/)?.[0];
+      const numbered = suffix && registered && raw === registered + suffix;
+      const original = numbered ? registered : raw;
+      const name = aliases.has(raw) ? label(raw) : label(original);
+      const base = full(name, area);
+      labels.set(id, { name, area, base, original: publicName(original), suffix: numbered ? suffix : "" });
+      counts.set(base, (counts.get(base) ?? 0) + 1);
+      const key = label(raw);
+      rawNames.set(key, rawNames.has(key) ? null : id);
+    }
+    for (const { entity_id, attributes: a } of sources) {
+      add(a.thread_rssi_id, a.device || a.friendly_name || t.unnamed, entity_id);
     }
     for (const source of sources) {
-      for (const { peer, peer_id } of rowsOf(source)) {
-        if (validId(peer_id) && !original.has(peer_id)) original.set(peer_id, peer);
-      }
-    }
-    for (const name of original.values()) {
-      const base = label(name);
-      counts.set(base, (counts.get(base) ?? 0) + 1);
+      for (const { peer, peer_id } of rowsOf(source)) add(peer_id, peer);
     }
     const reserved = new Set(counts.keys()), numbers = new Map();
-    for (const id of [...original.keys()].sort()) {
-      const base = label(original.get(id));
-      let name = base;
-      if (counts.get(base) > 1 || base === t.unknownNeighbour) {
+    for (const id of [...labels.keys()].sort()) {
+      const item = labels.get(id);
+      const { name, base, area, suffix } = item;
+      const duplicate = counts.get(base) > 1;
+      const keepNumber = suffix && (!area || duplicate);
+      if (keepNumber && !reserved.has(full(name + suffix, area))) {
+        item.name += suffix;
+      } else if (duplicate || name === t.unknownNeighbour) {
         let n = numbers.get(base) ?? 0;
-        do { name = base + " · " + ++n; } while (reserved.has(name));
+        do { item.name = name + " · " + ++n; } while (reserved.has(full(item.name, area)));
         numbers.set(base, n);
-        reserved.add(name);
       }
-      names.set(id, name);
+      item.display = full(item.name, area);
+      reserved.add(item.display);
     }
     function get(id, name) {
-      if (names.has(id)) return names.get(id);
+      if (labels.has(id)) return labels.get(id).display;
       if (!name) return name;
       const base = label(name);
-      // A reported but missing ID cannot refer to an existing namesake.
-      const matches = counts.get(base) ?? 0;
-      return matches > (validId(id) ? 0 : 1) ? base + " (" + t.ambiguous + ")" : base;
+      // Older reports have names only. A missing ID cannot refer to an existing namesake.
+      if (!rawNames.has(base)) return base;
+      const match = rawNames.get(base);
+      return !validId(id) && match ? labels.get(match).display : base + " (" + t.ambiguous + ")";
     }
     return {
-      get,
+      get, labels,
       targets: link => (link.next_hop_for ?? []).map((name, i) => get(link.next_hop_ids?.[i], name)),
     };
   }
@@ -234,7 +252,7 @@
       sourceDown ||= state.state === "source_down" || status === "source_down";
       nodes.set(id, {
         id, entityId: state.entity_id, type, role, role_cached, status,
-        device, original: publicName(state.attributes.device),
+        device, label: names.labels.get(id),
         issue: issue({ quality: status }), edges: [],
       });
     });
@@ -249,7 +267,7 @@
         if (!validId(peer) || peer === id) continue;
         if (!nodes.has(peer)) nodes.set(peer, {
           id: peer, entityId: null, device: names.get(peer, row.peer) || t.unknownNeighbour,
-          original: publicName(row.peer), role: row.peer_role || "unknown",
+          label: names.labels.get(peer), role: row.peer_role || "unknown",
           type: row.peer_role === "border_router" ? "border_router" : "other",
           role_cached: false, status: null, issue: false, edges: [],
         });
@@ -412,8 +430,14 @@
         el("strong", "", t.unassigned), this.orphans), this.wires);
       this.makeInspector();
       this.root = el("div", "mesh", toolbar, legend, this.notice, el("div", "mesh-frame", this.canvas, this.inspector), el("div", "mesh-note", t.coverage));
+      this.tip = el("div", "mesh-tip");
+      this.tip.setAttribute("role", "tooltip");
+      this.tip.hidden = true;
+      this.root.append(this.tip);
       this.root.onkeydown = event => {
-        if (event.key === "Escape" && this.selected) this.close();
+        if (event.key !== "Escape") return;
+        if (!this.tip.hidden) this.hideTip();
+        else if (this.selected) this.close();
       };
       card.mount(this.root);
       this.observer = new ResizeObserver(() => {
@@ -427,6 +451,7 @@
     }
 
     disconnect() {
+      this.hideTip();
       this.observer.disconnect();
       cancelAnimationFrame(this.frame);
       this.frame = null;
@@ -451,6 +476,7 @@
     }
 
     render() {
+      this.hideTip();
       const t = this.t, { nodes, edges, sourceDown, reports } = this.model;
       const known = [...nodes.values()].filter(n => n.entityId);
       const offline = known.filter(n => n.status === "offline").length;
@@ -525,10 +551,11 @@
       let button = this.buttons.get(id);
       if (!button) {
         button = el("button", "mesh-node", meshIcon("devices"),
-          el("span", "mesh-label", el("span", "node-name"), el("small")));
+          el("span", "mesh-label", el("span", "node-name"), el("small", "node-area"), el("small", "node-detail")));
         button.onclick = () => this.select(id);
         button.onmouseenter = () => this.highlight(id);
         button.onmouseleave = () => this.highlight();
+        this.bindTip(button, () => this.plan.attachments.get(id));
         this.buttons.set(id, button);
       }
       const router = isRouter(node);
@@ -536,7 +563,8 @@
         role === "router" ? (type === "repeater" ? "repeat" : "router-wireless") :
         role === "unknown" ? "help-circle-outline" : (typeIcons[type] ?? typeIcons.other).slice(4);
       button.firstChild.setAttribute("icon", "mdi:" + icon);
-      button.querySelector(".node-name").textContent = device;
+      button.querySelector(".node-name").textContent = node.label.name;
+      button.querySelector(".node-area").textContent = node.label.area ?? "";
       const link = this.plan.attachments.get(id);
       const note = !router && !link ? t.unassigned : link?.parentOnly ? t.parentOnly :
         link && !link.child ? t.unconfirmed : "";
@@ -544,10 +572,11 @@
         (status === "unavailable" && this.model.sourceDown) ? "" : t[status];
       const detail = [state, note, node.role_cached && t.cached].filter(Boolean).join(" · ");
       const kind = role === "router" ? t.threadRouter : roleName(role, t);
-      button.querySelector("small").textContent = detail || (router ? kind : "");
+      button.querySelector(".node-detail").textContent = detail || (router ? kind : "");
       const title = [device, kind, detail].filter(Boolean).join(" · ");
-      button.title = title;
-      button.setAttribute("aria-label", title);
+      if (link) button.removeAttribute("title");
+      else button.title = title;
+      button.setAttribute("aria-label", link ? title + ". " + this.describe(link) : title);
       button.classList.toggle("hub", router);
       button.classList.toggle("border", role === "border_router");
       button.classList.toggle("offline", status === "offline");
@@ -612,6 +641,7 @@
     }
 
     select(id, edge, fromPeer = false) {
+      this.hideTip();
       const node = this.model.nodes.get(id);
       if (!edge && node.edges.length === 1) edge = node.edges[0];
       if (!fromPeer) this.trigger = this.buttons.get(id);
@@ -629,6 +659,7 @@
     }
 
     close(restore = true) {
+      this.hideTip();
       this.selected = this.pair = null;
       this.inspect();
       this.draw();
@@ -658,7 +689,7 @@
       }
       this.heading.textContent = node.device;
       this.subtitle.textContent = [
-        node.original && node.original !== node.device && t.original + " · " + node.original,
+        node.label.original && node.label.original !== node.label.name && t.original + " · " + node.label.original,
         node.role === "router" ? t.threadRouter : roleName(node.role, t),
         node.status && !["ok", "unknown"].includes(node.status) &&
           !(node.status === "empty" && node.edges.length) && t[node.status],
@@ -673,12 +704,12 @@
         if (!button) {
           button = el("button", "mesh-peer");
           button.onclick = () => this.select(this.selected, this.model.edges.get(edge.key), true);
+          this.bindTip(button, () => this.model.edges.get(edge.key));
           this.peers.set(edge.key, button);
         }
         button.setAttribute("aria-pressed", String(this.pair === edge.key));
         button.replaceChildren(indicator(edge.quality, t[edge.quality]), peer.device);
-        button.title = this.describe(edge);
-        button.setAttribute("aria-label", button.title);
+        button.setAttribute("aria-label", this.describe(edge));
         return button;
       }));
       const edge = edges.get(this.pair);
@@ -744,13 +775,60 @@
       if (this.showHistory) this.card.renderHistory(entities, (primary.directed ?? secondary.directed) ? "" : t.follows);
     }
 
-    describe(edge) {
-      const names = [edge.a, edge.b].map(id => {
-        const name = this.model.nodes.get(id).device, value = edge.rssi.get(id);
-        if (edge.quality === "trel") return name;
-        return name + " " + (value == null ? this.t.unknown : value + " dBm");
+    directions(edge) {
+      // Each half of a radio link is coloured by the value at the receiving end.
+      const first = edge.child ?? edge.a;
+      return [first, otherEnd(edge, first)].map(id => {
+        const from = this.model.nodes.get(otherEnd(edge, id)).device;
+        const to = this.model.nodes.get(id).device;
+        const value = edge.rssi.get(id);
+        const reading = Number.isFinite(value) ? String(value).replace("-", "−") + " dBm" : this.t.unknown;
+        return { path: from + " → " + to, reading, quality: meshQuality(value) };
       });
-      return names.join(" · ") + " · " + this.t[edge.quality];
+    }
+
+    describe(edge) {
+      if (edge.quality === "trel") {
+        const { nodes } = this.model;
+        return nodes.get(edge.a).device + " ↔ " + nodes.get(edge.b).device + " · " + this.t.noRadio;
+      }
+      return this.directions(edge).map(row => row.path + ": " + row.reading + " (" + this.t[row.quality] + ")").join(". ");
+    }
+
+    bindTip(target, resolve) {
+      target.onpointerenter = event => {
+        if (event.pointerType !== "touch") this.showTip(resolve(), target, event);
+      };
+      target.onfocus = () => {
+        if (target.matches(":focus-visible")) this.showTip(resolve(), target);
+      };
+      target.onpointerleave = target.onblur = () => this.hideTip();
+    }
+
+    hideTip() {
+      this.tip.hidden = true;
+      this.tip.replaceChildren();
+    }
+
+    showTip(edge, target, event) {
+      if (!edge) return;
+      const tip = this.tip;
+      if (edge.quality === "trel") {
+        tip.replaceChildren(this.describe(edge));
+      } else {
+        const rows = this.directions(edge).map(({ path, reading, quality }) =>
+          el("div", "tip-row", el("i", quality), el("span", "", path), el("b", "", reading)));
+        tip.replaceChildren(el("small", "", this.t.atEnd), ...rows);
+      }
+      tip.hidden = false;
+      const bounds = this.root.getBoundingClientRect();
+      const anchor = target.getBoundingClientRect();
+      const x = event?.clientX ?? anchor.left + anchor.width / 2;
+      const y = event?.clientY ?? anchor.top;
+      const above = y - tip.offsetHeight - 18;
+      const top = above >= Math.max(0, bounds.top) ? above : (event?.clientY ?? anchor.bottom) + 18;
+      tip.style.left = Math.max(8, Math.min(x - bounds.left - tip.offsetWidth / 2, bounds.width - tip.offsetWidth - 8)) + "px";
+      tip.style.top = Math.max(4, Math.min(top - bounds.top, bounds.height - tip.offsetHeight - 4)) + "px";
     }
 
     draw() {
@@ -809,6 +887,7 @@
         let line = this.lines.get(edge.key);
         if (!line) {
           line = svg("g");
+          this.bindTip(line, () => this.model.edges.get(edge.key));
           line.onclick = () => {
             const current = this.model.edges.get(edge.key);
             const id = [current.a, current.b].includes(this.selected) ? this.selected : current.child ?? first;
@@ -824,10 +903,8 @@
         line.signature = signature;
         line.setAttribute("class", "mesh-edge " + edge.quality);
         line.setAttribute("aria-label", description);
-        const title = svg("title");
-        title.textContent = description;
         const both = d1 + " " + d2;
-        line.replaceChildren(title, svg("path", { d: both, class: "mesh-outline" }));
+        line.replaceChildren(svg("path", { d: both, class: "mesh-outline" }));
         if (lan) {
           line.append(svg("path", { d: both, class: "rail" }), svg("path", { d: both, class: "gap" }));
         } else {
@@ -881,6 +958,7 @@
 
     set hass(hass) {
       const registryChanged = this.current?.entities !== hass.entities ||
+        this.current?.devices !== hass.devices || this.current?.areas !== hass.areas ||
         this.current?.user?.is_admin !== hass.user?.is_admin;
       this.current = hass;
       if (!this.config) return;
@@ -893,7 +971,7 @@
             states.every((s, i) => s === this.sources[i])) return;
         this.sources = states;
         const nodes = states.filter(isNode);
-        this.names = displayNames(nodes, this.aliases, t);
+        this.names = displayNames(nodes, this.aliases, t, hass);
         if (this.config.mode === "mesh") {
           if (!this.mesh || this.t !== t) {
             this.mesh?.disconnect();
@@ -919,7 +997,7 @@
           inputs.every((s, i) => s === this.inputs[i])) return;
       this.inputs = inputs;
       this.t = t;
-      this.names = displayNames(nodes, this.aliases, t);
+      this.names = displayNames(nodes, this.aliases, t, hass);
       let sources = id ? [selected].filter(Boolean) : nodes;
       if (this.filter === "coordinators") {
         sources = sources.filter(s => isNode(s) && filters.coordinators(s.attributes));
@@ -1165,6 +1243,18 @@
       this.mount(title, el("p", "observed", t.observed), ...rows);
     }
 
+    signalPair(link, device, neighbour) {
+      const reading = (value, from, to) => {
+        const measured = Number.isFinite(value);
+        const cell = el("span", "rx", measured ? String(value) : "–");
+        const direction = from + " → " + to;
+        cell.title = direction + ": " + (measured ? value + " dBm" : this.t.unknown);
+        cell.setAttribute("aria-label", cell.title);
+        return cell;
+      };
+      return [reading(link.rssi, neighbour, device), reading(link.reverse_rssi, device, neighbour)];
+    }
+
     renderRouters() {
       const t = this.t;
       const routers = this.sources.filter(s => filters.coordinators(s.attributes))
@@ -1172,7 +1262,7 @@
       const heading = el("header", "", el("h2", "", this.config.title ?? t.border_routers));
       if (!routers.length) return this.mount(heading, el("div", "message", t.noRouters));
       const grid = el("div", "router-grid", ...routers.map(s => this.routerGroup(s)));
-      this.mount(heading, this.legend(t.routerDirection), grid);
+      this.mount(heading, this.legend(t.received), grid);
     }
 
     routerGroup(state) {
@@ -1195,14 +1285,23 @@
       const lan = links.filter(l => l.quality === "trel");
       for (const [label, rows] of [[t.connected, children], [children.length ? t.otherRadio : t.radio, radio], [t.trel, lan]]) {
         if (!rows.length) continue;
-        group.append(el("h3", "", label, el("span", "", String(rows.length))));
+        const heading = el("h3", "", el("span", "", label + " (" + rows.length + ")"));
+        if (rows !== lan) {
+          heading.className = "radio";
+          heading.append(el("span", "", t.routerRx), el("span", "", t.peerRx));
+        }
+        group.append(heading);
         for (const link of rows) {
-          const label = el("span", "", this.names.get(link.peer_id, link.peer));
+          const peer = this.names.get(link.peer_id, link.peer);
+          const label = el("span", "", peer);
           if (link.warning) label.append(el("small", "warning", t[link.warning]));
-          const value = link.quality === "trel" ? t.trel :
-            (link.rssi ?? "–") + " / " + (link.reverse_rssi ?? "–");
-          const row = el("button", "router-link", indicator(link.quality, t[link.quality] || t.unknown),
-            label, el("span", link.quality === "trel" ? "sr-only" : "", value));
+          const row = el("button", "router-link", indicator(link.quality, t[link.quality] || t.unknown), label);
+          if (rows !== lan) {
+            row.classList.add("radio");
+            row.append(...this.signalPair(link, name.textContent, peer));
+          } else {
+            row.append(el("span", "sr-only", t.trel));
+          }
           row.onclick = () => {
             const neighbour = this.sources.find(s => link.peer_id ?
               s.attributes.thread_rssi_id === link.peer_id : s.attributes.device === link.peer);
@@ -1251,12 +1350,12 @@
       for (const key of ["type", "name", "weakest", "highest"]) sort.append(new Option(t[key], key));
       sort.value = this.sort;
       sort.onchange = () => { this.sort = sort.value; this.renderRows(); };
-      const headings = [t.device, t.peer, t.signal + " · dBm", t.linkQuality, t.errorRate];
+      const headings = [t.device, t.peer, t.deviceRx, t.peerRx, t.linkQuality, t.errorRate];
       this.table = el("table", "", el("thead", "", el("tr", "", ...headings.map(v => el("th", "", v)))));
       const toolbar = el("div", "toolbar", heading);
       if (this.issueToggle) toolbar.append(this.issueToggle);
       toolbar.append(el("div", "fields", search, sort));
-      this.mount(toolbar, this.legend(t.direction), this.table);
+      this.mount(toolbar, this.legend(t.received), this.table);
     }
 
     renderRows() {
@@ -1292,7 +1391,7 @@
           icon.setAttribute("icon", typeIcons[type]);
           icon.setAttribute("aria-hidden", "true");
           const title = el("th", "", el("div", "", icon, t.types[type], el("span", "", String(counts.get(type)))));
-          title.colSpan = 5;
+          title.colSpan = 6;
           body.prepend(el("tr", "type-heading", title));
           counts.delete(type);
         }
@@ -1302,7 +1401,7 @@
       if (!rows.length) {
         const message = el("td", "message", !this.sources.length ? t.waiting :
           !query && (this.issuesOnly || this.filter === "issues") ? t.noIssues : t.none);
-        message.colSpan = 5;
+        message.colSpan = 6;
         this.table.append(el("tbody", "", el("tr", "", message)));
       }
     }
@@ -1336,7 +1435,7 @@
       const signal = indicator(r.quality, t[r.quality] || t.unknown);
       if (!r.peer) {
         const status = el("td", "status " + r.quality, el("div", "label", signal, t[r.quality] || t.unknown));
-        status.colSpan = 4;
+        status.colSpan = 5;
         row.append(status);
         return row;
       }
@@ -1356,11 +1455,12 @@
       row.append(el("td", "peer", el("div", "label", signal, peer)));
       if (r.quality === "trel") {
         const lan = el("td", "lan", t.trel);
-        lan.colSpan = 3;
+        lan.colSpan = 4;
         row.append(lan);
       } else {
         const value = (label, text) => el("td", "value", el("small", "", label), text);
-        row.append(value("dBm", (r.rssi ?? "–") + " / " + (r.reverse_rssi ?? "–")),
+        const [device, neighbour] = this.signalPair(r, r.device, r.peer);
+        row.append(value(t.deviceRx, device), value(t.peerRx, neighbour),
           value(t.linkQuality, r.lqi ?? "–"), value(t.errorRate, r.error_rate == null ? "–" : r.error_rate + "%"));
       }
       return row;
@@ -1405,9 +1505,9 @@
     thead { background:var(--wash); }
     th:first-child { padding-left:18px; }
     th:last-child, td:last-child { padding-right:18px; }
-    th:nth-child(3) { width:120px; }
-    th:nth-child(4) { width:96px; }
-    th:nth-child(5) { width:72px; }
+    th:nth-child(3) { width:80px; }
+    th:nth-child(4), th:nth-child(5) { width:100px; }
+    th:nth-child(6) { width:72px; }
     th:nth-child(n+3), .value, .lan { text-align:right; font-variant-numeric:tabular-nums; }
     .source { color:inherit; font-size:inherit; text-align:left; }
     tbody:has(.reading:hover) .source { background:var(--wash); }
@@ -1448,9 +1548,16 @@
       padding:9px 16px; gap:10px; border-top:1px solid var(--line); overflow-wrap:anywhere; }
     .coordinator strong { font-weight:550; }
     .reading-value { text-align:right; font-variant-numeric:tabular-nums; }
-    .mesh { --paper:var(--ha-card-background,var(--card-background-color,#fff));
+    .mesh { position:relative; --paper:var(--ha-card-background,var(--card-background-color,#fff));
       --lan:var(--info-color,#399adb); line-height:1.35; }
     .mesh [hidden] { display:none !important; }
+    .mesh-tip { position:absolute; z-index:5; pointer-events:none; width:max-content; max-width:min(500px,100% - 16px);
+      background:var(--paper); color:var(--primary-text-color,#202933); box-shadow:0 4px 18px #0003;
+      padding:10px 14px; border:1px solid var(--line); border-radius:12px; font-size:13px; overflow-wrap:anywhere; }
+    .tip-row { display:grid; grid-template-columns:9px 1fr auto; align-items:center; gap:9px; margin-top:5px; }
+    .tip-row i { width:9px; height:9px; border-radius:50%; background:currentColor; }
+    .tip-row i.unknown { color:var(--muted); background:none; border:1px dashed; }
+    .tip-row b { margin-left:6px; font-weight:600; font-variant-numeric:tabular-nums; white-space:nowrap; }
     .mesh small:empty, .mesh .history:empty { display:none; }
     .mesh button { min-height:44px; }
     .mesh .toolbar { padding-top:10px; }
@@ -1487,8 +1594,11 @@
     .node-name { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;
       font-size:12px; font-weight:500; overflow-wrap:anywhere; }
     .hub .node-name { font-size:14px; font-weight:600; }
-    .mesh-label small { font-size:11px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-    .mesh-label:has(small:not(:empty)) .node-name { -webkit-line-clamp:1; }
+    .mesh-label small { display:block; font-size:11px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .mesh-label:has(.node-detail:not(:empty)) .node-name { -webkit-line-clamp:1; }
+    .mesh-node:has(.node-area:not(:empty)) { height:auto; min-height:61px; }
+    .mesh-grid:has(.hub .node-area:not(:empty)) .hub { min-height:84px; }
+    .node-area { margin-top:1px; }
     .hub .mesh-label:has(small:not(:empty)) .node-name { -webkit-line-clamp:2; }
     .mesh-node[aria-pressed=true], .mesh-peer[aria-pressed=true] {
       background:color-mix(in srgb,var(--accent) 13%,var(--paper)); box-shadow:inset 0 0 0 2px var(--accent); }
@@ -1499,6 +1609,7 @@
     .mesh-toggle ha-icon { margin-left:auto; }
     .mesh-children { display:grid; gap:6px; padding-left:31px; position:relative; }
     .mesh-children::before { content:""; position:absolute; left:6px; border-left:2px solid var(--line); top:-4px; bottom:26px; }
+    .mesh-children:has(> :last-child .node-area:not(:empty))::before { bottom:30px; }
     .mesh-unassigned { border-top:1px solid var(--line); margin-top:16px; padding-top:14px; color:var(--muted); }
     .mesh-loose { margin-top:10px; display:grid; grid-template-columns:repeat(auto-fit,minmax(min(158px,100%),1fr)); gap:8px; }
     .compact .mesh-grid { padding:0 0 0 var(--gutter); grid-template-columns:minmax(0,1fr); gap:8px; }
@@ -1552,7 +1663,7 @@
     .router-group { border:1px solid var(--line); border-radius:12px; overflow:hidden; }
     .router-group button { width:100%; text-align:left; overflow-wrap:anywhere; }
     .router-group button:focus-visible { outline-offset:-2px; }
-    .router-title, .router-group h3 { display:flex; align-items:center; justify-content:space-between; gap:10px; }
+    .router-title { display:flex; align-items:center; justify-content:space-between; gap:10px; }
     .router-summary { display:block; padding:14px 12px; background:var(--wash); }
     .router-title strong { font-size:17px; font-weight:550; }
     .router-status { font-size:12px; text-align:right; }
@@ -1562,10 +1673,14 @@
     .router-min b { font-weight:600; white-space:nowrap; color:var(--primary-text-color,inherit); }
     .router-group h3 { color:var(--muted); font-size:12px; padding:10px 12px 5px;
       font-weight:550; margin:0; border-top:1px solid var(--line); }
-    .router-link { font-size:13px; display:grid; grid-template-columns:17px 1fr auto;
-      align-items:center; gap:9px; padding:8px 12px; line-height:1.35; }
+    .router-link { font-size:13px; display:grid; grid-template-columns:17px minmax(0,1fr);
+      align-items:center; gap:8px; padding:8px 12px; line-height:1.35; }
+    .router-group .radio { display:grid; grid-template-columns:17px minmax(0,1fr) 60px 78px; gap:8px; align-items:center; }
+    .router-group h3.radio span:first-child { grid-column:span 2; overflow-wrap:anywhere; }
+    .router-group h3.radio span:not(:first-child) { font-size:11.5px; }
+    .router-group h3.radio span:not(:first-child), .rx { text-align:right; }
+    .rx { white-space:nowrap; font-variant-numeric:tabular-nums; }
     .router-link + .router-link { border-top:1px solid color-mix(in srgb,var(--line) 45%,transparent); }
-    .router-link span:last-child { white-space:nowrap; font-variant-numeric:tabular-nums; }
     .router-link .warning { color:var(--error-color,#c63632); }
     .metric { display:block; width:100%; text-align:left; padding:18px; overflow-wrap:anywhere; }
     .metric span { color:var(--muted); }
@@ -1609,7 +1724,7 @@
       thead { display:none; }
       tbody { border-bottom:0; }
       tbody:last-child { border-bottom:1px solid var(--line); }
-      tr { display:grid; grid-template-columns:2fr 1fr 1fr; gap:3px 4px; align-items:center;
+      tr { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:3px 4px; align-items:center;
         padding:0 12px 6px; }
       tr + tr { border-top:1px solid color-mix(in srgb,var(--line) 45%,transparent); }
       tr.type-heading { display:block; padding:0; }
@@ -1619,16 +1734,16 @@
       th.source:first-child { padding:6px 12px; background:var(--wash); margin:0 -12px; }
       .peer, .status { padding-top:3px; }
       .lan { grid-column:1/-1; text-align:left; padding-left:23px; }
-      .value { font-size:13px; }
-      .value small { display:inline; margin-right:4px; font-size:11px; }
-      .peer + .value { text-align:left; }
+      .value { font-size:13px; text-align:left; }
+      .value small { display:block; font-size:11px; }
     }
     @container (max-width:420px) {
       .value { font-size:12px; }
       .value small { font-size:11px; }
     }
-    @container (max-width:310px) {
-      .value small { display:block; margin:0; }
+    @container (max-width:340px) {
+      tr { grid-template-columns:repeat(2,minmax(0,1fr)); }
+      .router-group .radio { grid-template-columns:17px minmax(0,1fr) 48px 66px; gap:5px; }
     }
   `;
 

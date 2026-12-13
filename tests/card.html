@@ -166,6 +166,12 @@
     const devices = () => Array.from(root.querySelectorAll(".source .device"), d => d.textContent);
     const group = name => Array.from(root.querySelectorAll("tbody")).find(body =>
       body.querySelector(".device")?.textContent === name);
+    function checkPair(row, device, peer, local, remote) {
+      const readings = row.querySelectorAll(".rx");
+      check(readings.length === 2 && readings[0].textContent.endsWith(local) &&
+        readings[0].title.includes(peer + " → " + device) && readings[1].textContent.endsWith(remote) &&
+        readings[1].title.includes(device + " → " + peer), "Signal at each receiver for " + device + " and " + peer);
+    }
     function sortBy(value) {
       find("select").value = value;
       check(find("select").value === value, "Choose sort by " + value);
@@ -182,9 +188,11 @@
     check(root.querySelectorAll(".peer .signal").length === 7 && find(".peer .trel"), "One quality indicator per neighbour");
     check(root.querySelectorAll(".parent").length === 1 && find(".route").title.includes("routing table"), "Parent and routing hints");
     check(!find("details, summary") && root.querySelectorAll(".legend .range .signal").length === 3 &&
-      find(".legend").textContent.includes("at device / at neighbour") &&
+      /At device.*At neighbour/.test(find("thead").textContent) &&
       (find(".legend").compareDocumentPosition(find("table")) & Node.DOCUMENT_POSITION_FOLLOWING),
       "Permanent legend and paired thresholds above the table");
+    checkPair(group("Window shades"), "Window shades", "Desk lamp", "-70", "-82");
+    check(!find("td.lan").closest("tr").querySelector(".rx"), "Local network rows have no radio readings");
     const peerName = group("Desk lamp").querySelector(".peer-name");
     check(peerName.title === "Border router" && peerName.querySelector(".sr-only").textContent.includes("Border router") &&
       getComputedStyle(find(".sr-only")).position === "absolute", "Neighbour role accessible without repeated labels");
@@ -300,6 +308,10 @@
     const gallery = router("Gallery hub");
     const studio = router("Music bridge");
     check(routers.length === 2 && gallery && studio && !issues(), "One group per border router");
+    check(/At router.*At neighbour/.test(studio.querySelector("h3").textContent), "Router reception comes first");
+    checkPair(gallery.querySelector(".router-link"), "Gallery hub", "Desk lamp", "-54", "-48");
+    checkPair(studio.querySelector(".router-link"), "Music bridge", "Contact", "–", "-65");
+    check(!studio.querySelector(".router-link:last-child .rx"), "Local network links have no signal pair");
     check(gallery.querySelectorAll(".router-link").length === 2 &&
       gallery.querySelector(".router-summary").textContent.includes("-54") &&
       gallery.querySelector(".router-summary").textContent.includes("Desk lamp"),
@@ -365,7 +377,9 @@
     card.setConfig({ filter:"issues" });
     card.hass = { language:"en", states:reports };
     check(count() === 5 && root.querySelectorAll(".warning").length === 5, "Partial results stay visible as issues");
-    check(root.textContent.includes("– / -55") && root.textContent.includes("Partial"), "Parent and TREL readings");
+    checkPair(group("Remote timeout"), "Remote timeout", "Gallery hub", "–", "-55");
+    check(find(".lan").textContent.includes("Local network") && root.textContent.includes("Partial"),
+      "Parent and local network readings");
     card.setConfig({ filter:"coordinators" });
     check(root.textContent.includes("Local network only") && root.textContent.includes("Local network 1"), "No invented radio values");
     reports.offline.state = "source_down";
@@ -529,6 +543,27 @@
           /20\D+20\D+1\b/.test(find(".mesh-summary").textContent), "26 reports yield 20 links, 20 devices and one offline");
         check(["good", "fair", "poor", "trel"].every((q, i) => all(".mesh-edge." + q).length === [8, 6, 4, 2][i]),
           "Boundary readings, one-sided links and two distinct LAN links");
+        const hover = (target, pointerType = "mouse") => target.dispatchEvent(
+          new PointerEvent("pointerenter", { pointerType, clientX:15, clientY:135 }));
+        const tip = () => find(".mesh-tip");
+        const branch = all(".mesh-edge").find(path => path.getAttribute("aria-label").includes("Kitchen blind"));
+        hover(branch);
+        const directions = all(".tip-row");
+        check(tip().getClientRects().length && directions.length === 2 &&
+          directions[0].querySelector(".good") && directions[0].textContent.includes("West → Kitchen blind") &&
+          directions[0].querySelector("b").textContent === "−56 dBm" &&
+          directions[1].querySelector(".poor") && directions[1].textContent.includes("Kitchen blind → West") &&
+          directions[1].querySelector("b").textContent === "−86 dBm", "Dots and arrows follow the receiving end");
+        branch.dispatchEvent(new PointerEvent("pointerleave"));
+        check(!tip().getClientRects().length, "Leaving the branch dismisses the tooltip");
+        hover(button("Smoke alarm"));
+        check(find(".tip-row .unknown") && tip().textContent.includes("No reading"), "Missing return signal stays unknown");
+        hover(find(".mesh-edge.trel"));
+        check(!find(".tip-row") && tip().textContent.includes("Local network") && !tip().textContent.includes("dBm"),
+          "Local network links have no signal values");
+        find(".mesh").dispatchEvent(new KeyboardEvent("keydown", {key:"Escape"}));
+        hover(branch, "touch");
+        check(tip().hidden, "Escape hides the tooltip and touch uses the inspector");
         const hall = button("Hall");
         check(hall.tabIndex === 0 && hall.offsetHeight >= 44, "Keyboard and touch access");
         hall.focus();
@@ -757,7 +792,47 @@
           check(!summary().includes("0123456789abcdef") && summary().includes("Unknown neighbour"),
             "The weakest peer summary hides placeholder addresses");
         }
+        const rooms = {
+          language:"en", states:{},
+          entities:{
+            "sensor.hub":{device_id:"hub"}, "sensor.a":{device_id:"a", area_id:"studio"},
+            "sensor.b":{device_id:"b"}, "sensor.lamp":{device_id:"lamp"},
+          },
+          devices:{
+            hub:{name:"Hub", area_id:"hall"}, a:{name_by_user:"Shade", area_id:"hall"},
+            b:{name:"Shade", area_id:"hall"}, lamp:{name:"Lamp · #8", area_id:"hall"},
+          },
+          areas:{studio:{name:"Studio"}, hall:{name:"Hall"}},
+        };
+        node("hub", "Hub", "border_router", [], "ok", rooms.states);
+        for (const [id, name] of [["a", "Shade · #1"], ["b", "Shade · #2"], ["lamp", "Lamp · #8"]]) {
+          node(id, name, "sleepy", [
+            { ...link("Hub", "border_router", "good", -48, -57), peer_id:"test-hub", parent:true },
+          ], "ok", rooms.states);
+        }
+        card.setConfig({});
+        card.hass = rooms;
+        check(group("Shade · Studio")?.querySelector(".peer-name").textContent.includes("Hub · Hall") &&
+          group("Shade · Hall") && group("Lamp · #8 · Hall"), "Room overrides, named peers and literal number suffixes");
+        card.hass = { ...rooms, entities:{ ...rooms.entities, "sensor.a":{device_id:"a"} } };
+        check(devices().some(name => name.includes("#1")) && devices().some(name => name.includes("#2")),
+          "Same-room namesakes retain their numbers when the entity override is removed");
+        card.hass = rooms;
+        card.setConfig({mode:"border_routers"});
+        check(find(".router-summary").textContent.includes("Hub · Hall") &&
+          all(".router-link").some(row => row.textContent.includes("Shade · Studio")), "Rooms on both ends of a router link");
+        card.setConfig({mode:"readings"});
+        check(find("select.devices").textContent.includes("Shade · Studio") &&
+          find("select.neighbours").textContent.includes("Shade · Hall"), "Room labels in both selectors");
         card.setConfig(meshConfig);
+        await paint();
+        const shade = buttons().find(b => b.getAttribute("aria-label").includes("Shade · Studio"));
+        check(shade?.querySelector(".node-name").textContent === "Shade" &&
+          shade.querySelector(".node-area").textContent === "Studio", "Separate room line on the mesh node");
+        card.hass = { ...rooms, areas:{ ...rooms.areas, studio:{name:"Attic"} } };
+        await paint();
+        check(shade.querySelector(".node-area").textContent === "Attic", "Area renames refresh without a sensor poll");
+
         const serialName = "Light 0123456789abcdef";
         const named = structuredClone(network);
         named["sensor.hall"].attributes.device = serialName;

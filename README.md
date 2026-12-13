@@ -53,7 +53,7 @@ device_types:
   "Desk lamp": other
 ```
 
-The card keeps your Home Assistant device names in every language. To override the interface language, set `language` to `en` or `de`. An optional `aliases` mapping replaces exact names on this card only. Mesh details also show the original name. If two devices share a label, the card adds a number to distinguish them across views. A route hint with insufficient information to distinguish them is marked **ambiguous**.
+The card keeps your Home Assistant device names in every language. All four views show the assigned room next to the name. An area set on the status entity takes priority over the device area. Devices without an area keep their existing label. To override the interface language, set `language` to `en` or `de`. An optional `aliases` mapping replaces exact names on this card only. Mesh details also show the original name. The card uses rooms to distinguish devices with the same name and keeps a number when the room alone is insufficient. A route hint with insufficient information to distinguish them is marked **ambiguous**.
 
 | `filter` | What you see |
 | --- | --- |
@@ -66,7 +66,7 @@ The card keeps your Home Assistant device names in every language. To override t
 
 ### Compare border routers
 
-The **Border routers** view groups each router's confirmed children, other radio neighbors and LAN links. Each group shows the router's status and weakest measured link. The first RSSI is measured at the router and the second at its neighbor. A neighbor can report a link even when the router has no local reading. Radio neighbors are not necessarily children.
+The **Border routers** view groups each router's confirmed children, other radio neighbors and LAN links. Each group shows the router's status and weakest measured link. **At router** shows how well the router hears its neighbor. **At neighbour** shows how well the neighbor hears the router. Hover over either number to see the sender and receiver. A neighbor can report a link even when the router has no local reading. Radio neighbors are not necessarily children.
 
 ```yaml
 type: custom:thread-rssi-card
@@ -97,7 +97,7 @@ mode: mesh
 
 Use a full-width card without `entity` or `filter`. Mesh uses the same local sensor reports as Devices. Each pair gets one line even when both devices report the link, so its counts can differ from the table. Distance on screen has no physical meaning.
 
-- **Radio.** Each end of a line is colored by the signal received there. Grey dashes mean that reading is missing. On a child branch, the end touching the child shows what the child hears. A blue double line connects routers over your local network.
+- **Radio.** Hover over a line, a connected child or a neighbor in the details panel to see both readings. Each arrow points from sender to receiver. The dot matches the color at the receiving end of the line. A green line at the shade and red at the router means the shade hears the router well but the router hears the shade poorly. Gray dashes mean a reading is missing. A blue double line connects routers over your local network.
 - **Parents.** A hollow marker means the device reported a single neighbor and its parent is unconfirmed. A router may still hear a child that timed out. An unassigned device can retain its place after losing its link. Select it to see any remaining neighbors.
 - **Details.** Select a device, then a neighbor, or select a line directly. LQI and errors belong to the device on that row. **Switch endpoint** changes perspective. A likely first hop is an estimate from the selected device. **View signal history** opens the built-in 24-hour chart on demand where signal sensors exist. Press Escape to close details.
 - **Open device.** Administrators can open the linked Home Assistant device, even when it is offline. If you lack access or the status sensor has no device, use **Open status sensor**. A neighbor known only from another device's report may have neither action.
@@ -133,8 +133,8 @@ entities:
 
 ## Read the numbers
 
-- **RSSI** is shown in dBm as *at device / at neighbor*. For `−62 / −80`, the device hears its neighbor at −62 dBm. The neighbor hears the device at −80 dBm. A dash means that direction was not measured. The integration uses average RSSI, falling back to last RSSI when needed.
-- **Color** uses the weaker measured direction. Green starts at −75 dBm, amber covers −76 through −85 dBm, and red is below −85 dBm. A single green reading leaves the other direction unknown. These are display thresholds.
+- **RSSI** is measured at the receiver in dBm. In the Devices table, **At device** shows how well the device hears its neighbor. **At neighbour** shows how well the neighbor hears the device. A dash means that direction was not measured. The integration uses average RSSI, falling back to last RSSI when needed.
+- **Signal bars** show the lower of the available readings. For example, −79 dBm is weaker than −58 dBm, so the bars are amber. Green starts at −75 dBm, amber covers −76 through −85 dBm, and red is below −85 dBm. A single green reading leaves the other direction unknown. These are display thresholds.
 - **LQI** is the device's inbound link quality (0–3). **Errors** is the frame error percentage reported by the device. Missing readings stay unknown. Zero is a valid measurement.
 - **TREL** carries traffic over the LAN. Its frames can distort OpenThread's RSSI averages. Known TREL links show LAN with radio measurements suppressed.
 - **Observed neighbors** count unique peers per border router, including reports by other devices. The weakest signal uses all measured directions. The link count for the table counts directed rows, so two routers may show each other twice.
@@ -156,7 +156,7 @@ Thread RSSI uses Home Assistant's existing Matter client to read the routing rol
 - A device has status and role sensors. End devices also have a neighbor, two RSSI sensors, LQI, frame error rate and link quality. These follow the parent when it changes. Routers have separate sensors per peer. Missing links become unavailable, retaining their registry entries for reuse.
 - Border routers also have observed radio neighbor count, TREL count, weakest RSSI and weakest peer sensors. **Peer reports** means only other devices supplied measurements. **LAN only** means the only observed links are TREL links.
 - `offline` comes from Matter Server. `timeout` means a device didn't answer in time, `error` indicates a failed read, `empty` means no visible neighbor was reported, and `not_polled` means the poll budget ran out. `source_down` means the Matter integration was unavailable. The card marks cached roles. Old signal values are never used as fresh replies.
-- When a sleepy device misses a poll, a single reporting parent can still supply the second number. For example, `– / −70` with **Timeout** means the parent reports −70 dBm and the device didn't answer. The failure stays visible under **Issues**. A `partial` result indicates an incomplete router report or a device with an empty table whose parent supplied a reading.
+- When a sleepy device misses a poll, a single reporting parent can still supply the second number. For example, if **At device** shows a dash and **At neighbour** shows −70 dBm with **Timeout**, the parent heard the device at −70 dBm and the device missed the poll. The failure stays visible under **Issues**. A `partial` result indicates an incomplete router report or a device with an empty table whose parent supplied a reading.
 - The [optional local exporter](tools/README.md) supplies a Docker-based OpenThread border router's own neighbor table and TREL flags. Enable `--meshdiag` to include additional compatible border routers connected over TREL. The integration matches these tables to configured OTBR entries and discards expired snapshots. The standard installation uses no shell commands or Docker access.
 - The integration reads local data only. It relies on the built-in Matter and OTBR integrations' runtime interfaces, which may change between Home Assistant releases. Keep device names, network addresses and snapshots private when sharing diagnostics.
 
