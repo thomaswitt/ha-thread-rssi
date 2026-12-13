@@ -19,6 +19,10 @@
     radio: "Radio neighbours", noRouters: "No border routers found",
     observed: "Weakest measured signal, including reports from neighbours. Some links are measured in only one direction.",
     help: "Weaker direction sets the colour", noValue: "No value",
+    readings: "Readings", atDevice: "RSSI at device", atPeer: "RSSI at neighbour",
+    child: "Child", atChild: "at child", atNeighbour: "at neighbour", history: "Signal history · 24 h",
+    follows: "History follows the end device across parent changes.",
+    noHistory: "Signal history unavailable", noRadio: "LAN connection without radio readings",
   };
   const de = {
     all: "Alle", border_routers: "Border Router", issues: "Probleme", routers: "Router",
@@ -36,6 +40,10 @@
     radio: "Funknachbarn", noRouters: "Keine Border Router gefunden",
     observed: "Schwächstes gemessenes Signal einschließlich der Meldungen von Nachbarn. Einige Verbindungen sind nur einseitig messbar.",
     help: "Die schwächere Richtung bestimmt die Farbe", noValue: "Kein Wert",
+    readings: "Messwerte", atDevice: "RSSI am Gerät", atPeer: "RSSI am Nachbarn",
+    child: "Endgerät", atChild: "am Endgerät", atNeighbour: "am Nachbarn", history: "Signalverlauf · 24 h",
+    follows: "Der Verlauf folgt dem Endgerät bei einem Wechsel des Parents.",
+    noHistory: "Signalverlauf nicht verfügbar", noRadio: "LAN-Verbindung ohne Funkwerte",
   };
 
   function el(tag, className, ...children) {
@@ -113,6 +121,13 @@
 
     setConfig(config) {
       if (!Object.hasOwn(filters, config.filter ?? "all")) throw new Error("Invalid Thread RSSI filter");
+      if (config.mode === "readings" && (config.entity || config.filter)) {
+        throw new Error("Readings discovers devices automatically. Remove entity and filter.");
+      }
+      this.picker = null;
+      this.graph = null;
+      this.history = null;
+      this.graphKey = null;
       this.config = config;
       this.aliases = new Map(Object.entries(config.aliases ?? {})
         .filter(([, label]) => typeof label === "string" && label.trim()));
@@ -128,6 +143,17 @@
       this.current = hass;
       if (!this.config) return;
       const t = (this.config.language ?? hass.language)?.startsWith("de") ? de : en;
+      if (this.config.mode === "readings") {
+        if (this.graph) this.graph.hass = hass;
+        const states = Object.values(hass.states).filter(s =>
+          isNode(s) || (s.attributes.thread_rssi === "signal" && !s.attributes.restored));
+        if (this.t === t && this.sources?.length === states.length &&
+            states.every((s, i) => s === this.sources[i])) return;
+        this.sources = states;
+        if (!this.picker || this.t !== t) this.buildReadings(t);
+        this.t = t;
+        return this.renderReadings();
+      }
       const id = this.config.entity;
       let sources = id ? [hass.states[id]].filter(Boolean) : Object.values(hass.states).filter(isNode);
       if (this.filter === "coordinators") {
@@ -167,6 +193,7 @@
     alias(name) { return this.aliases.get(name) ?? name; }
 
     getCardSize() {
+      if (this.config.mode === "readings") return this.graph ? 11 : 4;
       if (this.filter === "coordinators") return 2 + (this.sources?.length ?? 0);
       return this.table ? 3 + Math.ceil((this.table.rows.length - 1) * 0.62) : 2;
     }
@@ -180,6 +207,143 @@
 
     mount(...children) {
       this.shadowRoot.replaceChildren(el("style", "", css), el("ha-card", "", ...children));
+    }
+
+    buildReadings(t) {
+      this.picker = el("select", "devices");
+      this.neighbours = el("select", "neighbours");
+      this.readingStatus = el("div", "readings-status");
+      this.readingStatus.setAttribute("aria-live", "polite");
+      this.measurements = el("div", "measurements");
+      this.graphKey = this.graph = null;
+      this.history = el("div", "history");
+      this.mount(el("header", "", el("h2", "", this.config.title ?? t.readings), this.readingStatus),
+        el("div", "selectors", el("label", "", t.device, this.picker), el("label", "", t.peer, this.neighbours)),
+        this.measurements);
+      this.shadowRoot.append(this.history);
+      this.picker.onchange = () => {
+        this.chosen = this.picker.value;
+        this.chosenPeer = null;
+        this.renderReadings();
+      };
+      this.neighbours.onchange = () => {
+        this.chosenPeer = this.neighbours.value;
+        this.renderReadings();
+      };
+    }
+
+    setOptions(select, options, value, placeholder) {
+      const entries = options.length ? options.map(([id, name]) =>
+        [id, options.some(([key, label]) => key !== id && label === name) ? name + " · " + id.slice(-6) : name])
+        : [["", placeholder]];
+      // Avoid interrupting an open dropdown during a background poll.
+      if (entries.length !== select.length || entries.some(([id, name], i) =>
+        select.options[i].value !== id || select.options[i].text !== name)) {
+        select.replaceChildren(...entries.map(([id, name]) => new Option(name, id)));
+      }
+      select.disabled = !options.length;
+      select.value = options.some(([id]) => id === value) ? value : entries[0][0];
+      return select.value;
+    }
+
+    renderReadings() {
+      const t = this.t;
+      const nodes = this.sources.filter(isNode);
+      const names = nodes.map(s => [s.entity_id, this.alias(s.attributes.device) || s.entity_id]);
+      names.sort((a, b) => a[1].localeCompare(b[1]));
+      const chosen = this.setOptions(this.picker, names, this.chosen, t.waiting);
+      if (this.chosen !== chosen) this.chosenPeer = null;
+      this.chosen = chosen;
+      const source = nodes.find(s => s.entity_id === chosen);
+      const links = source ? rowsOf(source).filter(row => row.peer) : [];
+      if (source && !isDown(source) && source.state !== "offline" &&
+          ["router", "border_router", "leader"].includes(source.attributes.role)) {
+        this.addInbound(links, source, nodes);
+      }
+      links.sort((a, b) => Number(a.quality === "trel") - Number(b.quality === "trel"));
+      this.chosenPeer = this.setOptions(this.neighbours, links.map(l => [l.peer_id ?? l.peer, this.alias(l.peer)]),
+        this.chosenPeer, t.empty);
+      const link = links.find(l => (l.peer_id ?? l.peer) === this.chosenPeer);
+      const status = source ? statusOf(source) : null;
+      const tags = [];
+      if (source) tags.push(t[source.attributes.role] || source.attributes.role);
+      if (status && status !== "ok") tags.push(t[status]);
+      if (link?.parent) tags.push(t.parent);
+      if (link?.child) tags.push(t.child);
+      if (link?.reportedByPeer && link.warning) tags.push(t[link.warning]);
+      if (link?.next_hop_for?.length) tags.push(t.nextHop + " " + link.next_hop_for.map(n => this.alias(n)).join(", "));
+      this.readingStatus.replaceChildren(tags.filter(Boolean).join(" · "));
+      if (link) this.readingStatus.append(indicator(link.quality, t[link.quality]), t[link.quality]);
+      this.measurements.replaceChildren();
+      if (!link || link.quality === "trel") {
+        this.measurements.hidden = true;
+        return this.renderHistory([], link ? t.noRadio : "");
+      }
+      this.measurements.hidden = false;
+      const reporter = this.current.states[link.id].attributes;
+      const directed = ["router", "border_router", "leader"].includes(reporter.role) || reporter.links.length > 1;
+      const target = link.reportedByPeer ? source.attributes : {thread_rssi_id:link.peer_id, device:link.peer};
+      const signal = metric => this.sources.find(s => {
+        const a = s.attributes;
+        if (a.thread_rssi !== "signal" || !reporter.thread_rssi_id ||
+            a.thread_rssi_id !== reporter.thread_rssi_id || a.metric !== metric) return false;
+        if (!directed) return a.peer == null;
+        return a.peer_id ? a.peer_id === target.thread_rssi_id : a.peer === target.device;
+      })?.entity_id;
+      const deviceId = signal(link.reportedByPeer ? "reverse_rssi" : "rssi");
+      const peerId = signal(link.reportedByPeer ? "rssi" : "reverse_rssi");
+      const tile = (name, value, unit, id) => {
+        const item = el(id ? "button" : "div", "reading-tile", el("small", "", name),
+          el("strong", "", value == null ? "–" : String(value), value == null ? "" : el("span", "", unit)));
+        if (id) item.onclick = () => this.moreInfo(id);
+        return item;
+      };
+      const at = link.reportedByPeer ? " " + (link.child ? t.atChild : t.atNeighbour) : "";
+      this.measurements.append(tile(t.atDevice, link.rssi, "dBm", deviceId),
+        tile(t.atPeer, link.reverse_rssi, "dBm", peerId),
+        tile("LQI" + at, link.lqi, ""), tile(t.errorRate + at, link.error_rate, "%"));
+      const entities = [{ entity: deviceId, name: t.atDevice }, { entity: peerId, name: t.atPeer }]
+        .filter(item => item.entity);
+      this.renderHistory(entities, !entities.length ? t.noHistory : directed ? "" : t.follows);
+    }
+
+    addInbound(links, source, nodes) {
+      // Some links exist only in the neighbour's table. Swap the two dBm
+      // directions, but keep LQI, errors and history tied to that reporter.
+      for (const node of nodes) {
+        const peer = node.attributes;
+        if (node === source || links.some(l => l.peer_id ?
+          l.peer_id === peer.thread_rssi_id : l.peer === peer.device)) continue;
+        const row = rowsOf(node).find(r => r.peer && (r.peer_id ?
+          r.peer_id === source.attributes.thread_rssi_id : r.peer === source.attributes.device));
+        if (!row) continue;
+        links.push({ ...row, peer: peer.device, peer_id: row.peer_id ? peer.thread_rssi_id : null,
+          reportedByPeer: true, child: row.parent, parent: false, next_hop_for: [],
+          rssi: row.reverse_rssi, reverse_rssi: row.rssi });
+      }
+    }
+
+    async renderHistory(entities, note) {
+      const t = this.t;
+      const key = JSON.stringify([entities, note, t.history]);
+      if (key === this.graphKey) return;
+      this.graphKey = key;
+      this.graph = null;
+      const plot = el("div", "plot");
+      this.history.replaceChildren(plot);
+      if (note) this.history.append(el("small", "history-note", note));
+      if (!entities.length) return;
+      try {
+        const helpers = await window.loadCardHelpers();
+        // A new selection can arrive before HA has loaded its card helpers.
+        if (this.history?.firstChild !== plot) return;
+        const graph = helpers.createCardElement({type: "history-graph", title: t.history, hours_to_show: 24, entities});
+        graph.hass = this.current;
+        plot.append(graph);
+        this.graph = graph;
+      } catch {
+        plot.replaceChildren(el("small", "history-note", t.noHistory));
+      }
     }
 
     renderCoordinators() {
@@ -406,6 +570,27 @@
     .metric { display:block; width:100%; text-align:left; padding:18px; overflow-wrap:anywhere; }
     .metric span { color:var(--muted); }
     .metric strong { display:block; font-size:30px; font-weight:500; margin-top:6px; }
+    .selectors, .measurements { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; padding:16px; }
+    .selectors label, .readings-status, .history-note { color:var(--secondary-text-color,#657483); font-size:13px; }
+    .selectors select { display:block; width:100%; max-width:none; height:40px; margin-top:5px;
+      color:var(--primary-text-color,#202933); font-size:15px; }
+    .readings-status { display:flex; align-items:center; gap:7px; flex-wrap:wrap; }
+    .measurements { grid-template-columns:repeat(4,minmax(0,1fr)); padding:0; gap:0; }
+    .measurements[hidden] { display:none; }
+    .reading-tile { text-align:left; border-top:1px solid var(--line); padding:14px 16px; }
+    .reading-tile + .reading-tile { border-left:1px solid var(--line); }
+    button.reading-tile:hover { background:var(--wash); }
+    .reading-tile strong { display:block; font-size:26px; font-variant-numeric:tabular-nums; margin-top:5px; }
+    .reading-tile strong span { font-size:14px; font-weight:400; margin-left:5px; }
+    .history { margin-top:12px; }
+    .history-note { display:block; margin:8px 12px; }
+    @container (max-width:620px) {
+      .selectors { grid-template-columns:1fr; padding:12px; gap:8px; }
+      .measurements { grid-template-columns:repeat(2,minmax(0,1fr)); }
+      .reading-tile { padding:10px 12px; }
+      .reading-tile:nth-child(odd) { border-left:0; }
+      .reading-tile strong { font-size:22px; }
+    }
     @container (max-width:620px) {
       header, .tools { padding-left:12px; padding-right:12px; gap:5px; }
       .label { gap:6px; }

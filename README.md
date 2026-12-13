@@ -50,6 +50,21 @@ Both `language` and `aliases` are optional. Set `language` to `en` or `de` to ov
 | `routers` | Routers and leaders |
 | `sleepy` | Sleepy end devices |
 
+### Choose a device
+
+The **Readings** view discovers all Thread devices, including border routers and offline devices. Choose a device and then a neighbour. The two signal values, LQI, frame error rate and 24-hour Home Assistant history graph follow the selected link. Click either RSSI value to open its sensor. The selection stays local to the card, so two people can inspect different devices at the same time.
+
+```yaml
+type: custom:thread-rssi-card
+mode: readings
+```
+
+Use this mode without `entity` or `filter`. Existing `language` and `aliases` settings still work. With a fixed dashboard from an earlier release, replace the example cards on the Readings tab with the card above.
+
+The graph uses the built-in [history graph](https://www.home-assistant.io/dashboards/history-graph/). End-device history follows the device when it changes parents. Routers have separate histories for each peer. If only the neighbour reports a link, its LQI and errors are labelled accordingly. Offline devices and LAN links have no current radio graph.
+
+### Pin a sensor
+
 Use `entity` with a **Thread status** sensor for one device or with an individual measurement for a single large value. Tap a row to open the corresponding sensor. For example, replace these example IDs with the ones from your device page.
 
 ```yaml

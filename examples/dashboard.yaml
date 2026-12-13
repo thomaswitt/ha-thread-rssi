@@ -30,6 +30,19 @@ views:
             grid_options:
               columns: full
               rows: auto
+  - title: Readings
+    path: readings
+    type: sections
+    max_columns: 3
+    sections:
+      - type: grid
+        column_span: 3
+        cards:
+          - type: custom:thread-rssi-card
+            mode: readings
+            grid_options:
+              columns: full
+              rows: auto
   - title: Issues
     path: issues
     type: sections

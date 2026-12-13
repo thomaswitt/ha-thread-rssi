@@ -19,7 +19,7 @@
   function node(id, device, role, links = [], status = "ok") {
     const entity_id = "sensor." + id;
     states[entity_id] = { entity_id, state: status, attributes: {
-      thread_rssi: "node", device, role, status, links, role_cached: status === "timeout",
+      thread_rssi: "node", thread_rssi_id: "test-" + id, device, role, status, links, role_cached: status === "timeout",
     }};
   }
   function link(peer, peer_role, quality, rssi, reverse_rssi, lqi, error_rate) {
@@ -76,9 +76,32 @@
   states["sensor.dbm"] = { entity_id: "sensor.dbm", state: "-65", attributes: {
     friendly_name: "Door sensor · Received signal", unit_of_measurement: "dBm",
   }};
+  const readingStates = { ...states };
+  // Deliberately unrelated entity IDs exercise renamed sensors and peer-specific history.
+  function signal(id, device, metric, value, peer) {
+    const entity_id = "sensor." + id;
+    readingStates[entity_id] = { entity_id, state:String(value), attributes:{
+      thread_rssi:"signal", thread_rssi_id:"test-" + device, metric, peer, unit_of_measurement:"dBm",
+    }};
+  }
+  signal("north", "desk", "rssi", -48, "Gallery hub");
+  signal("south", "desk", "reverse_rssi", -54, "Gallery hub");
+  signal("east", "desk", "rssi", -89, "Hall switch");
+  signal("west", "desk", "reverse_rssi", -86, "Hall switch");
+  signal("glass", "blinds", "rssi", -70);
+  signal("frame", "blinds", "reverse_rssi", -82);
+  signal("hinge", "door", "rssi", -65);
+  signal("window", "gallery", "rssi", -54, "Desk lamp");
+  signal("wall", "gallery", "reverse_rssi", -48, "Desk lamp");
+  signal("other", "unrelated", "rssi", -95, "Gallery hub");
+  const readingConfig = { mode:"readings", aliases:{ "Desk lamp":"Task light", "Gallery hub":"Art room" } };
   const card = document.querySelector("thread-rssi-card");
-  card.setConfig({language: params.get("language"), filter: params.get("filter") || "all", entity: { node: "sensor.desk", metric: "sensor.dbm", missing: "sensor.missing" }[mode]});
-  card.hass = { language: params.get("lang") || "en", states: mode === "empty" ? {} : states };
+  const config = mode === "readings" ? readingConfig : {
+    filter: params.get("filter") || "all",
+    entity: { node: "sensor.desk", metric: "sensor.dbm", missing: "sensor.missing" }[mode],
+  };
+  card.setConfig({language: params.get("language"), ...config});
+  card.hass = { language: params.get("lang") || "en", states: mode === "empty" ? {} : mode === "readings" ? readingStates : states };
   card.addEventListener("hass-more-info", e => document.body.dataset.lastEntity = e.detail.entityId);
   card.shadowRoot.querySelector("ha-card").style.cssText = "background:var(--card-background-color);border-radius:16px;box-shadow:0 2px 6px #0001";
 </script>
@@ -195,8 +218,117 @@
     reports.offline.state = "source_down";
     card.setConfig({filter:"all"});
     check(find(".unavailable") && root.querySelectorAll(".warning").length === 4, "Source outage overrides parent reports");
-    document.body.dataset.tests = "passed";
-    document.title = "Passed";
+    async function checkReadings() {
+      function choose(selector, value) {
+        const select = find("select." + selector);
+        select.value = value;
+        check(select.value === value, "Missing " + value);
+        select.dispatchEvent(new Event("change"));
+      }
+      const measures = () => find(".measurements")?.textContent || "";
+      const graph = () => find(".history .test-graph");
+      const flush = async () => { await Promise.resolve(); await Promise.resolve(); };
+      function chart(...ids) {
+        const config = graph()?.config;
+        check(config?.type === "history-graph" && config.hours_to_show === 24 && config.entities.length === ids.length &&
+          ids.every((id, i) => config.entities[i].entity === "sensor." + id && config.entities[i].name),
+          "Unexpected history for " + ids.join(", "));
+        check(root.querySelectorAll(".test-graph").length === 1, "Only one history graph");
+      }
+      function noRadio(status) {
+        const values = find(".measurements");
+        check(find(".readings-status").textContent.includes(status) && !graph() &&
+          (!values || values.hidden || !measures().includes("dBm")), status + " clears radio data");
+      }
+
+      // Resolve the native card helper only after both selections have changed.
+      let release;
+      const pending = new Promise(resolve => { release = resolve; });
+      window.loadCardHelpers = () => pending;
+      card.hass = { language:"en", states:readingStates };
+      card.setConfig(readingConfig);
+      check(find("select.devices").options.length === 8 &&
+        find("select.devices").textContent.includes("Task light"), "All devices and aliases");
+      choose("devices", "sensor.blinds");
+      choose("devices", "sensor.desk");
+      check(find("select.neighbours").textContent.includes("Art room"), "Neighbour aliases");
+      choose("neighbours", "Gallery hub");
+      check(["-48", "-54", "dBm", "0%"].every(value => measures().includes(value)), "Both RSSI readings and zero errors");
+      choose("neighbours", "Hall switch");
+      release({ createCardElement(config) {
+        const element = document.createElement("div");
+        element.className = "test-graph";
+        element.config = config;
+        return element;
+      }});
+      await flush();
+      chart("east", "west");
+      const desk = readingStates["sensor.desk"];
+      const links = desk.attributes.links.map(l => l.peer === "Hall switch" ? {...l, rssi:-81} : l);
+      card.hass = { language:"en", states:{ ...readingStates,
+        "sensor.desk":{ ...desk, attributes:{...desk.attributes, links} },
+        "sensor.east":{ ...readingStates["sensor.east"], state:"-81" },
+      }};
+      await flush();
+      check(find("select.devices").value === "sensor.desk" && find("select.neighbours").value === "Hall switch" &&
+        measures().includes("-81"), "Refresh the selected neighbour without resetting the picker");
+      choose("neighbours", "Gallery hub");
+      await flush();
+      chart("north", "south");
+      choose("neighbours", "Window shades");
+      await flush();
+      chart("frame", "glass");
+      const tiles = root.querySelectorAll(".measurements strong");
+      check(tiles[0].textContent.includes("-82") && tiles[1].textContent.includes("-70") &&
+        measures().includes("LQI at child"), "Parent view reverses RSSI and identifies the reporting child");
+      choose("devices", "sensor.blinds");
+      await flush();
+      chart("glass", "frame");
+      choose("devices", "sensor.door");
+      await flush();
+      chart("hinge");
+      const { "sensor.hinge": removed, ...remaining } = readingStates;
+      card.hass = { language:"en", states:remaining };
+      await flush();
+      check(!graph(), "Removed sensor metadata clears history even when the status is unchanged");
+      choose("devices", "sensor.gallery");
+      choose("neighbours", "Studio hub");
+      await flush();
+      noRadio("LAN · TREL");
+      card.hass = { language:"en", states:readingStates };
+      choose("devices", "sensor.studio");
+      choose("neighbours", "Door sensor");
+      await flush();
+      chart("hinge");
+      check(find(".measurements strong").textContent === "–" && measures().includes("-65") &&
+        measures().includes("LQI at neighbour"), "Inbound-only radio readings retain their reporting direction");
+      const multi = { ...desk, attributes:{...desk.attributes, role:"end_device",
+        links:desk.attributes.links.map((link, index) => ({...link, peer:"Same name", peer_id:"id-" + index}))} };
+      const sameName = {...readingStates, "sensor.desk":multi};
+      for (const [index, id] of ["north","south","east","west"].entries()) {
+        const key = "sensor." + id;
+        sameName[key] = {...sameName[key], attributes:{ ...sameName[key].attributes,
+          peer_id:"id-" + Math.floor(index / 2), peer:"Same name" }};
+      }
+      card.hass = { language:"en", states:sameName };
+      choose("devices", "sensor.desk");
+      choose("neighbours", "id-1");
+      await flush();
+      chart("east", "west");
+      check(find(".neighbours").options[0].text !== find(".neighbours").options[1].text, "Duplicate peer names");
+      choose("neighbours", "id-0");
+      choose("devices", "sensor.patio");
+      await flush();
+      noRadio("Offline");
+    }
+    checkReadings().then(() => {
+      document.body.dataset.tests = "passed";
+      document.title = "Passed";
+    }).catch(error => {
+      document.body.dataset.tests = "failed";
+      document.title = error.message;
+      throw error;
+    });
   }
 </script>
 </html>

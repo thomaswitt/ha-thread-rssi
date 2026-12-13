@@ -101,6 +101,16 @@ async def exercise(hass):
             if s.attributes.get("unit_of_measurement") == "dBm"
         }
 
+    def readings(node_id, peer=None, peer_id=None):
+        return {
+            s.attributes["metric"]: s.state
+            for s in hass.states.async_all("sensor")
+            if s.attributes.get("thread_rssi") == "signal"
+            and s.attributes["thread_rssi_id"] == node_id
+            and s.attributes.get("peer") == peer
+            and s.attributes.get("peer_id") == peer_id
+        }
+
     absent = await entries.flow.async_init(DOMAIN, context={"source": "user"})
     assert absent["reason"] == "matter_required", absent
 
@@ -122,6 +132,9 @@ async def exercise(hass):
             if s.attributes.get("thread_rssi") == "node" and s.attributes["role"] == "sleepy"
         ]
         assert node.attributes["device"] == "Test shade"
+        node_id = node.attributes["thread_rssi_id"]
+        assert len(bytes.fromhex(node_id)) == 16
+        assert readings(node_id) == {"rssi": "-64", "reverse_rssi": "unknown"}
         sensors = er.async_entries_for_device(er.async_get(hass), record.id)
         states = {hass.states.get(sensor.entity_id).state for sensor in sensors}
         assert {"-64", "3", "0", "good", "ok", "sleepy", "Example router"} <= states, states
@@ -182,6 +195,11 @@ async def exercise(hass):
         )
         assert hub.attributes["radio_neighbors"] == 1 and hub.attributes["trel_count"] == 1
         assert hub.attributes["weakest_rssi"] == -82
+        hub_id = hub.attributes["thread_rssi_id"]
+        assert hub_id != node_id
+        assert link["peer_id"] == hub_id
+        assert readings(hub_id) == {"weakest_rssi": "-82"}
+        assert readings(node_id) == {"rssi": "-64", "reverse_rssi": "-82"}
         device.node_data.attributes["0/53/1"] = 2
         read.side_effect = TimeoutError
         await entry.runtime_data.async_refresh()
@@ -218,6 +236,11 @@ async def exercise(hass):
         assert remote.state == "partial" and remote.attributes["weakest_rssi"] == -71
         assert len(remote.attributes["links"]) == 1
         assert remote.attributes["links"][0]["quality"] == "trel"
+        assert remote.attributes["links"][0]["peer_id"] == hub_id
+        assert (
+            hass.states.get(node.entity_id).attributes["links"][0]["peer_id"]
+            == remote.attributes["thread_rssi_id"]
+        )
         assert hass.states.get(node.entity_id).attributes["links"][0]["reverse_rssi"] == -71
         assert hass.states.get(hub.entity_id).attributes["radio_neighbors"] == 0
         assert hass.states.get(hub.entity_id).attributes["weakest_rssi"] is None
@@ -247,6 +270,8 @@ async def exercise(hass):
         await entry.runtime_data.async_refresh()
         missing = hass.states.get(node.entity_id)
         assert missing.state == "source_down" and not missing.attributes["links"]
+        assert missing.attributes["thread_rssi_id"] == node_id
+        assert not readings(node_id)
         assert all(value == "unavailable" for value in signal().values())
         sources_by_domain["matter"] = [matter]
         read.side_effect = TimeoutError
@@ -264,6 +289,24 @@ async def exercise(hass):
         assert entry.runtime_data.update_interval.total_seconds() == 15 * 60
         assert signal() == signals, (signal(), signals)
         assert hass.states.get(node.entity_id).attributes["status"] == "ok"
+        assert hass.states.get(node.entity_id).attributes["thread_rssi_id"] == node_id
+
+        # A router's measurements follow the current peer label, independent of entity IDs.
+        read.return_value["0/53/1"] = 5
+        await entry.runtime_data.async_refresh()
+        await hass.async_block_till_done()
+        expected = {"rssi": "-64", "reverse_rssi": "unknown"}
+        assert readings(node_id, "Example router", hub_id) == expected
+        registry.async_update_device(record.id, name_by_user="Renamed device")
+        otbr.title = "Renamed router"
+        await entry.runtime_data.async_refresh()
+        renamed = hass.states.get(node.entity_id)
+        assert renamed.attributes["device"] == "Renamed device"
+        assert renamed.attributes["thread_rssi_id"] == node_id
+        assert renamed.attributes["links"][0]["peer_id"] == hub_id
+        assert hass.states.get(hub.entity_id).attributes["thread_rssi_id"] == hub_id
+        assert not readings(node_id, "Example router", hub_id)
+        assert readings(node_id, "Renamed router", hub_id) == expected
         assert await entries.async_unload(entry.entry_id)
         assert entry.state is ConfigEntryState.NOT_LOADED
         assert module not in hass.data[DATA_EXTRA_MODULE_URL].urls
