@@ -26,6 +26,8 @@ In **Settings → Marketplace**, use **Add from link** with `https://github.com/
 
 Paste the [example dashboard](examples/dashboard.yaml) into the raw configuration editor of a **new** dashboard. It discovers your sensors automatically. For a single card, use the manual card editor.
 
+Upgrading the integration leaves your saved dashboards intact. For the three-view layout, keep your existing aliases, use the **Issues** toggle in **Devices** and replace the old router cards with the [grouped router card](#compare-border-routers). The separate Issues view is optional.
+
 ```yaml
 type: custom:thread-rssi-card
 title: Thread network
@@ -35,24 +37,49 @@ aliases:
   "Bureau": Office
 ```
 
-Each device appears once, aligned with its first neighbor. The role sits next to the device name. Hover over a neighbor to check its role. Screen readers announce it with the name. The signal legend stays visible below the table.
+The **Devices** view groups neighbors by device. Each device name aligns with its first neighbor. Hover over a neighbor to check its role. Screen readers announce it with the name. The signal legend sits above the table.
 
-Sorting by signal or error rate moves the device with the worst matching link to the top. Filtering keeps only matching neighbors. On small screens the device name sits above its links.
+The **Issues** button counts devices with at least one issue in the current search. Select it to see only the affected rows. Select it again to return to the same search and sort order. The card stays within the configured `filter`. A fixed `issues` table needs no toggle.
+
+**Type** groups devices in the same order as the **Readings** picker. Border routers come first, followed by repeaters, blinds, smoke detectors and other devices. Each group counts devices once. Within a room, blinds named Left, Center and Right follow their physical order.
+
+**Name**, **Weakest first** and **Most errors** keep border routers first and repeaters second. The selected sort applies within those two groups and across all remaining devices. Diagnostic sorts rank each device by its worst matching link. Type and Name list radio neighbors alphabetically, then LAN links.
+
+The card recognizes border routers by Thread role. It can identify blinds and smoke detectors through cover and smoke entities on the same Home Assistant device. A Thread router may be a plug or a light. To mark dedicated repeaters and override inferred types, add the same optional mapping to your Devices and Readings cards. Use the Thread status entity ID or original device name before aliases. Unrecognized devices appear under **Other devices**.
+
+```yaml
+device_types:
+  sensor.hall_thread_status: repeater
+  "Window shades": blind
+  "Kitchen alarm": smoke_detector
+  "Desk lamp": other
+```
 
 Both `language` and `aliases` are optional. Set `language` to `en` or `de` to override the Home Assistant language for this card. Aliases match the exact device and neighbor names shown on the card. They only change the labels on this card, leaving entity IDs, device names and history intact.
 
 | `filter` | What you see |
 | --- | --- |
-| `all` | Searchable table, sortable by name, weakest signal or error rate |
+| `all` | Searchable table, sortable by type, name, weakest signal or error rate |
 | `coordinators` | Only border routers, with their observed neighbor counts and weakest measured link |
 | `border_routers` | All links with a border router on either end |
 | `issues` | Weak or marginal links, failed or skipped reads, stale data and offline devices |
 | `routers` | Routers and leaders |
 | `sleepy` | Sleepy end devices |
 
+### Compare border routers
+
+The **Border routers** view groups each router's confirmed children, other radio neighbors and LAN links. Each group shows the router's status and weakest measured link. The first RSSI is measured at the router and the second at its neighbor. A neighbor can report a link even when the router has no local reading. Radio neighbors are not necessarily children.
+
+```yaml
+type: custom:thread-rssi-card
+mode: border_routers
+```
+
+Use this mode without `filter` or `entity`. To keep a compact router summary, use `filter: coordinators` instead.
+
 ### Choose a device
 
-The **Readings** view discovers all Thread devices, including border routers and offline devices. Choose a device and then a neighbour. The two signal values, LQI, frame error rate and 24-hour Home Assistant history graph follow the selected link. Click either RSSI value to open its sensor. The selection stays local to the card, so two people can inspect different devices at the same time.
+The **Readings** view discovers all Thread devices, including border routers and offline devices. Choose a device and then a neighbour. When you switch devices, the card keeps the same neighbour if it is available. Otherwise it selects the first available neighbour. The two signal values, LQI, frame error rate and 24-hour Home Assistant history graph follow the selected link. Click either RSSI value to open its sensor. The selection stays local to the card, so two people can inspect different devices at the same time.
 
 ```yaml
 type: custom:thread-rssi-card

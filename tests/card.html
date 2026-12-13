@@ -94,10 +94,14 @@
   signal("window", "gallery", "rssi", -54, "Desk lamp");
   signal("wall", "gallery", "reverse_rssi", -48, "Desk lamp");
   signal("other", "unrelated", "rssi", -95, "Gallery hub");
-  const readingConfig = { mode:"readings", aliases:{ "Desk lamp":"Task light", "Gallery hub":"Art room" } };
+  const device_types = {
+    "Desk lamp":"repeater", "sensor.patio":"repeater", "sensor.blinds":"blind",
+    "Plant sensor":"smoke_detector", "Hall switch":"other",
+  };
+  const readingConfig = { mode:"readings", device_types, aliases:{ "Desk lamp":"Task light", "Gallery hub":"Art room" } };
   const card = document.querySelector("thread-rssi-card");
-  const config = mode === "readings" ? readingConfig : {
-    filter: params.get("filter") || "all",
+  const config = mode === "readings" ? readingConfig : mode === "border_routers" ? { mode } : {
+    filter: params.get("filter") || "all", device_types,
     entity: { node: "sensor.desk", metric: "sensor.dbm", missing: "sensor.missing" }[mode],
   };
   card.setConfig({language: params.get("language"), ...config});
@@ -114,40 +118,123 @@
     const root = card.shadowRoot;
     const find = selector => root.querySelector(selector);
     const count = () => root.querySelectorAll("tr.reading").length;
+    const categoryNames = ["Border routers", "Repeaters", "Blinds", "Smoke detectors", "Other devices"];
+    const headings = () => Array.from(root.querySelectorAll("tr.type-heading"), tr => tr.textContent);
+    const devices = () => Array.from(root.querySelectorAll(".source .device"), d => d.textContent);
+    const group = name => Array.from(root.querySelectorAll("tbody")).find(body =>
+      body.querySelector(".device")?.textContent === name);
+    function sortBy(value) {
+      find("select").value = value;
+      check(find("select").value === value, "Choose sort by " + value);
+      find("select").dispatchEvent(new Event("change"));
+    }
     const first = find(".device");
-    check(count() === 9 && root.textContent.includes("0%"), "Rows and zero error rate");
-    check(root.querySelectorAll(".device").length === 7 && find(".source").rowSpan === 2, "One source label per device");
+    check(count() === 10 && root.textContent.includes("0%"), "Rows and zero error rate");
+    check(find("select").value === "type" && headings().length === 5 &&
+      headings().every((text, i) => text.includes(categoryNames[i]) && text.includes([2, 2, 1, 1, 2][i])),
+      "Type is the default and headings count visible devices, not links");
+    check(devices().join("|") === "Gallery hub|Studio hub|Desk lamp|Patio socket|Window shades|Plant sensor|Door sensor|Hall switch" &&
+      root.querySelectorAll("tbody").length === 8, "Include peer-reported border routers and offline repeaters");
+    check(root.querySelectorAll(".device").length === 8 && find(".source").rowSpan === 2, "One source label per device");
     check(root.querySelectorAll(".peer .signal").length === 7 && find(".peer .trel"), "One quality indicator per neighbour");
     check(root.querySelectorAll(".parent").length === 1 && find(".route").title.includes("routing table"), "Parent and routing hints");
-    check(!find("details, summary") && root.querySelectorAll("footer .range .signal").length === 3 &&
-      find("footer").textContent.includes("at device / at neighbour"), "Permanent legend and paired thresholds");
-    check(find(".peer-name").title === "Border router" && find(".peer-name .sr-only").textContent.includes("Border router") &&
+    check(!find("details, summary") && root.querySelectorAll(".legend .range .signal").length === 3 &&
+      find(".legend").textContent.includes("at device / at neighbour") &&
+      (find(".legend").compareDocumentPosition(find("table")) & Node.DOCUMENT_POSITION_FOLLOWING),
+      "Permanent legend and paired thresholds above the table");
+    const peerName = group("Desk lamp").querySelector(".peer-name");
+    check(peerName.title === "Border router" && peerName.querySelector(".sr-only").textContent.includes("Border router") &&
       getComputedStyle(find(".sr-only")).position === "absolute", "Neighbour role accessible without repeated labels");
     check(getComputedStyle(find("th.source")).verticalAlign === "top" &&
       getComputedStyle(find("td.value")).verticalAlign === "top", "Grouped cells align at the top");
     card.hass = { language:"en", states: { ...states, unrelated: { attributes:{} } } };
     check(first === find(".device"), "Unrelated updates do not rebuild the table");
     first.click();
-    check(document.body.dataset.lastEntity === "sensor.desk", "More info");
-    find("[data-filter=border_routers]").click();
-    check(count() === 4 && root.textContent.includes("LAN · TREL"), "Both directions and TREL");
-    find("[data-filter=issues]").click();
-    check(count() === 5 && root.textContent.includes("Timeout"), "Issue filter");
-    check(find(".source").rowSpan === 1 && !find(".route"), "Only affected neighbours in Issues");
-    find("[data-filter=all]").click();
-    find("select").value = "weakest";
-    find("select").dispatchEvent(new Event("change"));
-    check(find(".reading").querySelector(".poor") && find(".source").rowSpan === 2 &&
-      find("tbody tr + tr .good"), "Weakest group then weakest neighbour");
-    find("select").value = "highest";
-    find("select").dispatchEvent(new Event("change"));
-    check(find("tbody").rows.length === 2 && find("tbody .value:last-child").textContent.includes("16%"),
+    check(document.body.dataset.lastEntity === "sensor.gallery", "More info for the first pinned device");
+    const issues = () => find("button.issue-toggle");
+    check(!find(".tabs") && issues().getAttribute("aria-pressed") === "false" &&
+      issues().textContent.includes("5"), "One Issues toggle shows affected devices");
+    issues().click();
+    check(count() === 5 && root.textContent.includes("Timeout") && issues().getAttribute("aria-pressed") === "true",
+      "Issue filter");
+    check(group("Desk lamp").querySelector(".source").rowSpan === 1 && !find(".route") &&
+      headings().length === 4 && headings()[0].includes("Repeaters"), "Only affected neighbours and nonempty types in Issues");
+    issues().click();
+    for (const [sort, rest] of [
+      ["name", "Door sensor|Hall switch|Plant sensor|Window shades"],
+      ["weakest", "Hall switch|Window shades|Door sensor|Plant sensor"],
+      ["highest", "Hall switch|Window shades|Door sensor|Plant sensor"],
+    ]) {
+      sortBy(sort);
+      check(!headings().length && devices().join("|") === "Gallery hub|Studio hub|Desk lamp|Patio socket|" + rest,
+        "Pin border routers and repeaters, then sort the remaining devices by " + sort);
+      const lamp = group("Desk lamp");
+      if (sort === "weakest") {
+        check(lamp.rows[0].querySelector(".poor") && lamp.querySelector(".source").rowSpan === 2 &&
+          lamp.rows[1].querySelector(".good"), "Weakest neighbour first within a pinned group");
+      }
+    }
+    check(group("Desk lamp").rows.length === 2 &&
+      group("Desk lamp").querySelector(".value:last-child").textContent.includes("16%"),
       "Group by highest error rate and keep both links together");
     find("input").value = "Gallery";
     find("input").dispatchEvent(new Event("input"));
-    check(count() === 3 && root.querySelectorAll(".device").length === 2, "Search keeps matching links in groups");
+    check(count() === 3 && root.querySelectorAll(".device").length === 2 && issues().textContent.includes("0"),
+      "Search keeps matching links in groups and updates the Issues count");
+    sortBy("type");
+    check(headings().length === 2 && headings()[0].includes("Border routers") && headings()[1].includes("Repeaters"),
+      "Search hides empty categories when returning to Type");
+    const entities = {
+      "sensor.blinds": { device_id:"shade" }, "cover.window": { device_id:"shade" },
+      "sensor.plant": { device_id:"alarm" }, "binary_sensor.fire": { device_id:"alarm" },
+    };
+    const linked = { ...states, "cover.window":{ attributes:{device_class:"shade"} },
+      "binary_sensor.fire":{ attributes:{device_class:"smoke"} } };
+    card.setConfig({});
+    card.hass = { language:"en", states:linked };
+    check(headings().length === 2, "Unrelated entities do not assign device types");
+    card.hass = { language:"en", states:linked, entities };
+    check(headings().length === 4 && headings()[1].includes("Blinds") && headings()[2].includes("Smoke detectors"),
+      "Late HA registry data identifies covers and smoke detectors");
+    card.setConfig({device_types:{"sensor.plant":"other"}});
+    check(!headings().some(text => text.includes("Smoke detectors")), "Explicit types override device classes");
+    card.hass = { language:"en", states };
+    const blindsConfig = {
+      device_types: { "sensor.plant":"blind", "Door sensor":"blind", "sensor.blinds":"blind", "Patio socket":"blind" },
+      aliases: {
+        "Plant sensor":"Room · Right blind", "Door sensor":"Room · Left blind (R)",
+        "Window shades":"Room · Center blind", "Patio socket":"Room · Left blind (L)",
+        "Gallery hub":"West hub", "Studio hub":"ABC LAN", "Desk lamp":"Zulu", "Hall switch":"Alpha",
+      },
+    };
+    const positions = ["Left blind (L)", "Left blind (R)", "Center blind", "Right blind"].map(label => "Room · " + label);
+    card.setConfig(blindsConfig);
+    check(devices().filter(name => name.startsWith("Room · ")).join("|") === positions.join("|"),
+      "Order blinds by physical position within a room, including both halves");
+    for (const sort of ["type", "name"]) {
+      sortBy(sort);
+      check(group("Zulu").querySelector(".peer-name").textContent.startsWith("Alpha") &&
+        group("West hub").querySelector(".peer-name").textContent.startsWith("Zulu") &&
+        group("West hub").querySelector("tr:last-child .lan"), "Sort peers by alias, LAN last for " + sort);
+    }
     card.setConfig({title:"Changed title",filter:"sleepy"});
-    check(find("h2").textContent === "Changed title" && find("[data-filter=sleepy]"), "Reconfigure title and tabs");
+    check(find("h2").textContent === "Changed title" && count() === 3 && issues().textContent.includes("2"),
+      "Reconfigure title and restrict Issues to the configured scope");
+    const desk = states["sensor.desk"];
+    const extra = ["North hub", "West hub"].map(name => link(name, "border_router", "poor", -91, -87, 1, 0));
+    card.setConfig({filter:"border_routers"});
+    check(count() === 4 && root.textContent.includes("LAN · TREL"), "Both directions and TREL");
+    card.hass = { language:"en", states: { ...states, "sensor.desk": { ...desk, attributes:{
+      ...desk.attributes, links:[...desk.attributes.links, ...extra],
+    }} }};
+    check(count() === 6 && issues().textContent.includes("1"), "Two bad links count as one affected device");
+    issues().click();
+    check(count() === 2 && !find("tbody").textContent.includes("Hall switch"), "Issues cannot escape border router scope");
+    issues().click();
+    check(count() === 6 && !find(".status"), "Clearing Issues restores only the configured links");
+    card.hass = { language:"en", states };
+    card.setConfig({filter:"issues"});
+    check(!issues() && count() === 5, "Fixed Issues view has no redundant toggle");
     card.setConfig({filter:"coordinators"});
     check(!find(".tabs") && root.querySelectorAll(".coordinator").length === 2, "Border routers only");
     check(root.textContent.includes("Radio neighbours 1 · TREL 1") && root.textContent.includes("-65 dBm") &&
@@ -159,13 +246,33 @@
     card.hass = { language:"de", states };
     check(root.textContent.includes("Music bridge") && root.textContent.includes("Contact") &&
       root.textContent.includes("Peer reports") && !root.textContent.includes("Door sensor"), "Language and coordinator aliases");
+    const mesh = structuredClone(states);
+    Object.assign(mesh["sensor.door"].attributes.links[0], {parent:true, peer_id:"test-studio"});
+    Object.assign(mesh["sensor.gallery"].attributes.links[0], {peer_id:"test-desk", peer:"Previous name"});
+    Object.assign(mesh["sensor.desk"].attributes.links[0], {peer_id:"test-gallery"});
+    card.setConfig({mode:"border_routers", language:"en", aliases});
+    card.hass = { language:"en", states:mesh };
+    const routers = Array.from(root.querySelectorAll(".router-group"));
+    const router = name => routers.find(group => group.querySelector(".router-summary").textContent.includes(name));
+    const gallery = router("Gallery hub");
+    const studio = router("Music bridge");
+    check(routers.length === 2 && gallery && studio && !issues(), "One group per border router");
+    check(gallery.querySelectorAll(".router-link").length === 2 &&
+      gallery.querySelector(".router-summary").textContent.includes("-54") &&
+      gallery.querySelector(".router-summary").textContent.includes("Desk lamp"),
+      "Deduplicate peers by ID and identify the weakest radio neighbour");
+    const neighbours = Array.from(studio.querySelectorAll(".router-link"), row => row.textContent);
+    check(neighbours.length === 2 && neighbours.some(text => text.includes("Contact") && text.includes("-65")) &&
+      neighbours.some(text => text.includes("Gallery hub") && text.includes("TREL")),
+      "Incoming child and LAN neighbours on a router with no local reports");
     card.setConfig({language:"en", aliases});
+    card.hass = { language:"de", states };
     check(root.textContent.includes("Music bridge") && root.textContent.includes("Contact") &&
-      root.textContent.includes("Border routers") && !root.textContent.includes("Studio hub"), "Router and device aliases");
+      issues().textContent.includes("Issues") && !root.textContent.includes("Studio hub"), "Router and device aliases");
     check(find(".route").textContent === "Likely hop to Music bridge", "Alias route destinations");
     find("input").value = "Music bridge";
     find("input").dispatchEvent(new Event("input"));
-    check(count() === 3 && find(".route"), "Search by aliased route destination");
+    check(count() === 4 && find(".route"), "Search by aliased route destination");
     find("input").value = "";
     find("input").dispatchEvent(new Event("input"));
     const duplicate = { ...states["sensor.desk"], entity_id:"sensor.other" };
@@ -182,7 +289,7 @@
     card.setConfig({title:"<img src=y>"});
     card.hass = { language:"de", states };
     check(!find("img") && root.textContent.includes("Nicht abgefragt"), "Escaping and German");
-    check(find("footer").textContent.includes("Kein Wert"), "Localised legend");
+    check(find(".legend").textContent.includes("Kein Wert"), "Localised legend");
     card.setConfig({entity:"sensor.desk"});
     check(count() === 2, "Single device");
     card.hass = { language:"en", states: { "sensor.desk": { ...states["sensor.desk"], state:"unavailable" } } };
@@ -199,6 +306,9 @@
     card.hass = { language:"en", states:{"sensor.measured":states["sensor.measured"]} };
     card.setConfig({ filter:"coordinators" });
     check(!root.textContent.includes("Peer reports") && root.textContent.includes("-74 dBm"), "Measured child-only router");
+    card.setConfig({ mode:"border_routers" });
+    check(find(".router-summary").textContent.includes("-74 dBm") &&
+      find(".router-group .message").textContent === "Radio neighbours 1", "Count children without individual rows");
     card.setConfig({});
     check(find(".status").textContent.includes("Child links"), "Measured child-only row");
     const reports = {};
@@ -249,6 +359,12 @@
       card.setConfig(readingConfig);
       check(find("select.devices").options.length === 8 &&
         find("select.devices").textContent.includes("Task light"), "All devices and aliases");
+      const categories = () => Array.from(root.querySelectorAll("select.devices optgroup"), e => e.label);
+      const pickerOrder = () => Array.from(find("select.devices").options, option => option.value.replace("sensor.", ""));
+      check(categories().length === 5 && categories().every((label, i) => label.startsWith(categoryNames[i])) &&
+        pickerOrder().join("|") === "gallery|studio|patio|desk|blinds|plant|door|hall",
+        "Readings groups by original name or ID, then orders by alias within each category");
+      check(find("select.devices").value === "sensor.gallery", "Default to the first border router");
       choose("devices", "sensor.blinds");
       choose("devices", "sensor.desk");
       check(find("select.neighbours").textContent.includes("Art room"), "Neighbour aliases");
@@ -270,7 +386,7 @@
         "sensor.east":{ ...readingStates["sensor.east"], state:"-81" },
       }};
       await flush();
-      check(find("select.devices").value === "sensor.desk" && find("select.neighbours").value === "Hall switch" &&
+      check(categories().length === 5 && find("select.devices").value === "sensor.desk" && find("select.neighbours").value === "Hall switch" &&
         measures().includes("-81"), "Refresh the selected neighbour without resetting the picker");
       choose("neighbours", "Gallery hub");
       await flush();
@@ -304,22 +420,41 @@
         measures().includes("LQI at neighbour"), "Inbound-only radio readings retain their reporting direction");
       const multi = { ...desk, attributes:{...desk.attributes, role:"end_device",
         links:desk.attributes.links.map((link, index) => ({...link, peer:"Same name", peer_id:"id-" + index}))} };
-      const sameName = {...readingStates, "sensor.desk":multi};
+      const door = readingStates["sensor.door"];
+      const sameName = {...readingStates, "sensor.desk":multi,
+        "sensor.door":{ ...door, attributes:{ ...door.attributes,
+          links:[{ ...door.attributes.links[0], peer:"Same name", peer_id:"id-1" }] } },
+      };
       for (const [index, id] of ["north","south","east","west"].entries()) {
         const key = "sensor." + id;
         sameName[key] = {...sameName[key], attributes:{ ...sameName[key].attributes,
           peer_id:"id-" + Math.floor(index / 2), peer:"Same name" }};
       }
       card.hass = { language:"en", states:sameName };
-      choose("devices", "sensor.desk");
-      choose("neighbours", "id-1");
+      choose("devices", "sensor.door");
       await flush();
+      chart("hinge");
+      check(find(".neighbours").value === "id-1" && measures().includes("-65"), "Shared neighbour before switching");
+      choose("devices", "sensor.desk");
+      await flush();
+      check(find(".neighbours").selectedIndex === 1 && find(".neighbours").value === "id-1" &&
+        measures().includes("-89") && measures().includes("-86"), "Keep the shared neighbour by ID and refresh both readings");
       chart("east", "west");
       check(find(".neighbours").options[0].text !== find(".neighbours").options[1].text, "Duplicate peer names");
       choose("neighbours", "id-0");
+      choose("devices", "sensor.blinds");
+      await flush();
+      check(find(".neighbours").value === "Desk lamp" && measures().includes("-70"), "Fall back to an available neighbour");
+      chart("glass", "frame");
       choose("devices", "sensor.patio");
       await flush();
       noRadio("Offline");
+      card.hass = { language:"en", states:readingStates };
+      card.setConfig({ mode:"readings", ...blindsConfig });
+      await flush();
+      const blinds = Array.from(find("select.devices").options).filter(option => option.text.startsWith("Room · "));
+      check(blinds.map(option => option.text).join("|") === positions.join("|") &&
+        !categories().some(label => label.startsWith("Smoke detectors")), "Blind positions and no empty picker groups");
     }
     checkReadings().then(() => {
       document.body.dataset.tests = "passed";

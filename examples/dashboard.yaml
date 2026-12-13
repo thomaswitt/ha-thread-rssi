@@ -1,7 +1,7 @@
 title: Thread RSSI
 views:
-  - title: Network
-    path: network
+  - title: Devices
+    path: devices
     type: sections
     max_columns: 3
     sections:
@@ -18,15 +18,10 @@ views:
     max_columns: 3
     sections:
       - type: grid
+        column_span: 3
         cards:
           - type: custom:thread-rssi-card
-            filter: coordinators
-      - type: grid
-        column_span: 2
-        cards:
-          - type: custom:thread-rssi-card
-            filter: border_routers
-            title: Border router links
+            mode: border_routers
             grid_options:
               columns: full
               rows: auto
@@ -40,20 +35,6 @@ views:
         cards:
           - type: custom:thread-rssi-card
             mode: readings
-            grid_options:
-              columns: full
-              rows: auto
-  - title: Issues
-    path: issues
-    type: sections
-    max_columns: 3
-    sections:
-      - type: grid
-        column_span: 3
-        cards:
-          - type: custom:thread-rssi-card
-            filter: issues
-            title: Links to check
             grid_options:
               columns: full
               rows: auto

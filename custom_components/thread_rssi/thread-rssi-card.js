@@ -4,14 +4,18 @@
   if (customElements.get(tag)) return;
 
   const en = {
-    all: "All", border_routers: "Border routers", issues: "Issues", routers: "Routers",
+    border_routers: "Border routers", issues: "Issues", issuesHint: "Show only devices with issues",
+    noIssues: "No issues found", routerDirection: "dBm at router / at neighbour",
+    connected: "Child devices", otherRadio: "Other radio neighbours", online: "Online", minimum: "Weakest",
     sleepy: "Sleepy", router: "Router", border_router: "Border router", leader: "Leader",
     end_device: "End device", reed: "REED", detached: "Detached", unknown: "No reading",
     partial: "Partial", children: "Child links", lanOnly: "LAN only", timeout: "Timeout", offline: "Offline", error: "Read failed", empty: "No neighbour",
     unmeasured: "No reports", reported: "Peer reports", not_polled: "Not polled", cached: "cached", stale: "Expired", unavailable: "Source unavailable",
     good: "Good", fair: "Fair", poor: "Weak", trel: "LAN · TREL",
     device: "Device", peer: "Neighbour", errorRate: "Errors", search: "Search", hint: "Find a device or neighbour",
-    sort: "Sort by", weakest: "Weakest first", highest: "Most errors", name: "Name",
+    sort: "Sort by", type: "Type", weakest: "Weakest first", highest: "Most errors", name: "Name",
+    types: { border_router: "Border routers", repeater: "Repeaters", blind: "Blinds",
+      smoke_detector: "Smoke detectors", other: "Other devices" },
     devices: "Devices", links: "Links", none: "No matches", waiting: "No Thread RSSI sensors found",
     direction: "dBm at device / at neighbour", more: "Show details",
     parent: "Parent", nextHop: "Likely hop to",
@@ -25,14 +29,18 @@
     noHistory: "Signal history unavailable", noRadio: "LAN connection without radio readings",
   };
   const de = {
-    all: "Alle", border_routers: "Border Router", issues: "Probleme", routers: "Router",
+    border_routers: "Border Router", issues: "Probleme", issuesHint: "Nur Geräte mit Problemen anzeigen",
+    noIssues: "Keine Probleme gefunden", routerDirection: "dBm am Router / am Nachbarn",
+    connected: "Endgeräte", otherRadio: "Weitere Funknachbarn", online: "Online", minimum: "Schwächstes Signal",
     sleepy: "Schlafend", router: "Router", border_router: "Border Router", leader: "Leader",
     end_device: "Endgerät", reed: "REED", detached: "Getrennt", unknown: "Kein Messwert",
     partial: "Unvollständig", children: "Endgeräte", lanOnly: "Nur LAN", timeout: "Zeitüberschreitung", offline: "Offline", error: "Lesefehler", empty: "Kein Nachbar",
     unmeasured: "Keine Meldungen", reported: "Nachbarmeldungen", not_polled: "Nicht abgefragt", cached: "gespeichert", stale: "Veraltet", unavailable: "Quelle nicht verfügbar",
     good: "Gut", fair: "Mäßig", poor: "Schwach", trel: "LAN · TREL",
     device: "Gerät", peer: "Nachbar", errorRate: "Fehler", search: "Suchen", hint: "Gerät oder Nachbar suchen",
-    sort: "Sortieren nach", weakest: "Schwächste zuerst", highest: "Meiste Fehler", name: "Name",
+    sort: "Sortieren nach", type: "Typ", weakest: "Schwächste zuerst", highest: "Meiste Fehler", name: "Name",
+    types: { border_router: "Border Router", repeater: "Repeater", blind: "Jalousien",
+      smoke_detector: "Rauchmelder", other: "Weitere Geräte" },
     devices: "Geräte", links: "Verbindungen", none: "Keine Treffer", waiting: "Keine Thread-RSSI-Sensoren gefunden",
     direction: "dBm am Gerät / am Nachbarn", more: "Details anzeigen",
     parent: "Parent", nextHop: "Vermutlicher Hop zu",
@@ -61,11 +69,45 @@
   const filters = {
     all: () => true,
     coordinators: row => row.role === "border_router",
-    border_routers: row => [row.role, row.peer_role].includes("border_router"),
+    border_routers: row => Boolean(row.peer) && [row.role, row.peer_role].includes("border_router"),
     issues: issue,
     routers: row => ["router", "leader"].includes(row.role),
     sleepy: row => row.role === "sleepy",
   };
+
+  const typeIcons = {
+    border_router: "mdi:access-point-network", repeater: "mdi:repeat", blind: "mdi:blinds",
+    smoke_detector: "mdi:smoke-detector", other: "mdi:devices",
+  };
+  const typeOrder = Object.keys(typeIcons);
+  const compare = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" }).compare;
+
+  function deviceName({ device, type }) {
+    if (type !== "blind") return device;
+    return device.replace(/\b(left|center|centre|right)(?=\s+blinds?\b)/i,
+      side => ({ left: "1", center: "2", centre: "2", right: "3" })[side.toLowerCase()]);
+  }
+
+  function compareDevices(a, b, sort) {
+    const rank = type => {
+      const index = typeOrder.indexOf(type);
+      // Only infrastructure stays grouped in the three flat sorts.
+      return sort === "type" ? index : Math.min(index, 2);
+    };
+    const category = rank(a.type) - rank(b.type);
+    if (category) return category;
+    if (sort === "weakest" && weakest(a) !== weakest(b)) return weakest(a) - weakest(b);
+    if (sort === "highest" && (a.error_rate ?? -1) !== (b.error_rate ?? -1)) {
+      return (b.error_rate ?? -1) - (a.error_rate ?? -1);
+    }
+    return (sort === "type" && compare(deviceName(a), deviceName(b))) ||
+      compare(a.device, b.device) || compare(a.id, b.id);
+  }
+
+  function comparePeers(a, b) {
+    return Number(a.quality === "trel") - Number(b.quality === "trel") ||
+      compare(a.peer ?? "", b.peer ?? "") || compare(a.peer_id ?? "", b.peer_id ?? "");
+  }
 
   function statusOf(state) {
     if (isDown(state)) return "unavailable";
@@ -121,8 +163,8 @@
 
     setConfig(config) {
       if (!Object.hasOwn(filters, config.filter ?? "all")) throw new Error("Invalid Thread RSSI filter");
-      if (config.mode === "readings" && (config.entity || config.filter)) {
-        throw new Error("Readings discovers devices automatically. Remove entity and filter.");
+      if (["readings", "border_routers"].includes(config.mode) && (config.entity || config.filter)) {
+        throw new Error("This mode discovers devices automatically. Remove entity and filter.");
       }
       this.picker = null;
       this.graph = null;
@@ -131,8 +173,13 @@
       this.config = config;
       this.aliases = new Map(Object.entries(config.aliases ?? {})
         .filter(([, label]) => typeof label === "string" && label.trim()));
+      this.deviceTypes = new Map(Object.entries(config.device_types ?? {}));
+      for (const type of this.deviceTypes.values()) {
+        if (!typeOrder.includes(type)) throw new Error("Invalid Thread RSSI device type");
+      }
       this.filter = config.filter ?? "all";
-      this.sort = "name";
+      this.issuesOnly = false;
+      this.sort = "type";
       this.query = "";
       this.table = null;
       this.sources = null;
@@ -140,6 +187,7 @@
     }
 
     set hass(hass) {
+      const registryChanged = this.current?.entities !== hass.entities;
       this.current = hass;
       if (!this.config) return;
       const t = (this.config.language ?? hass.language)?.startsWith("de") ? de : en;
@@ -147,9 +195,10 @@
         if (this.graph) this.graph.hass = hass;
         const states = Object.values(hass.states).filter(s =>
           isNode(s) || (s.attributes.thread_rssi === "signal" && !s.attributes.restored));
-        if (this.t === t && this.sources?.length === states.length &&
+        if (!registryChanged && this.t === t && this.sources?.length === states.length &&
             states.every((s, i) => s === this.sources[i])) return;
         this.sources = states;
+        this.devices = this.deviceList(states.filter(isNode));
         if (!this.picker || this.t !== t) this.buildReadings(t);
         this.t = t;
         return this.renderReadings();
@@ -159,10 +208,11 @@
       if (this.filter === "coordinators") {
         sources = sources.filter(s => isNode(s) && filters.coordinators(s.attributes));
       }
-      if (this.t === t && this.sources?.length === sources.length &&
+      if (!registryChanged && this.t === t && this.sources?.length === sources.length &&
           sources.every((s, i) => s === this.sources[i])) return;
       this.t = t;
       this.sources = sources;
+      if (this.config.mode === "border_routers") return this.renderRouters();
       if (this.filter === "coordinators") return this.renderCoordinators();
       const state = sources[0];
       if (id && (!state || !isNode(state))) {
@@ -180,11 +230,8 @@
         this.mount(button);
         return;
       }
-      const rows = sources.flatMap(rowsOf);
-      // A router seen only by its peers already has one row per incoming link.
-      const incoming = new Set(rows.filter(r => r.peer_role === "border_router").map(r => r.peer));
-      this.rows = rows.filter(r => !(["reported", "children"].includes(r.quality) && incoming.has(r.device)))
-        .map(r => ({ ...r, device: this.alias(r.device), peer: this.alias(r.peer) }));
+      this.rows = this.deviceList(sources).flatMap((device, i) =>
+        rowsOf(sources[i]).map(r => ({ ...r, ...device, peer: this.alias(r.peer) })));
       // Keep focus and the user's search when a measurement changes.
       if (!this.table || this.language !== t) this.buildTable();
       this.renderRows();
@@ -192,8 +239,29 @@
 
     alias(name) { return this.aliases.get(name) ?? name; }
 
+    deviceList(nodes) {
+      const { entities, states } = this.current;
+      const detected = new Map();
+      // Match HA entities on the same physical device, never on a name substring.
+      if (entities) {
+        for (const [id, entry] of Object.entries(entities)) {
+          if (!entry.device_id) continue;
+          const kind = states[id]?.attributes.device_class;
+          if (id.startsWith("binary_sensor.") && kind === "smoke") detected.set(entry.device_id, "smoke_detector");
+          if (id.startsWith("cover.") && ["blind", "shade", "shutter"].includes(kind)) detected.set(entry.device_id, "blind");
+        }
+      }
+      return nodes.map(({ entity_id: id, attributes: a }) => {
+        const type = a.role === "border_router" ? "border_router" :
+          this.deviceTypes.get(id) ?? this.deviceTypes.get(a.device) ??
+          detected.get(entities?.[id]?.device_id) ?? "other";
+        return { id, device: this.alias(a.device || a.friendly_name || id), type };
+      });
+    }
+
     getCardSize() {
       if (this.config.mode === "readings") return this.graph ? 11 : 4;
+      if (this.config.mode === "border_routers") return Math.ceil(this.offsetHeight / 50) || 8;
       if (this.filter === "coordinators") return 2 + (this.sources?.length ?? 0);
       return this.table ? 3 + Math.ceil((this.table.rows.length - 1) * 0.62) : 2;
     }
@@ -223,7 +291,6 @@
       this.shadowRoot.append(this.history);
       this.picker.onchange = () => {
         this.chosen = this.picker.value;
-        this.chosenPeer = null;
         this.renderReadings();
       };
       this.neighbours.onchange = () => {
@@ -233,13 +300,24 @@
     }
 
     setOptions(select, options, value, placeholder) {
-      const entries = options.length ? options.map(([id, name]) =>
-        [id, options.some(([key, label]) => key !== id && label === name) ? name + " · " + id.slice(-6) : name])
+      const entries = options.length ? options.map(([id, name, group]) =>
+        [id, options.some(([key, label]) => key !== id && label === name) ? name + " · " + id.slice(-6) : name, group])
         : [["", placeholder]];
       // Avoid interrupting an open dropdown during a background poll.
-      if (entries.length !== select.length || entries.some(([id, name], i) =>
-        select.options[i].value !== id || select.options[i].text !== name)) {
-        select.replaceChildren(...entries.map(([id, name]) => new Option(name, id)));
+      if (entries.length !== select.length || entries.some(([id, name, group], i) =>
+        select.options[i].value !== id || select.options[i].text !== name ||
+        select.options[i].parentElement.label !== group)) {
+        const items = document.createDocumentFragment();
+        let container = items;
+        for (const [id, name, group] of entries) {
+          if (group && group !== container.label) {
+            container = el("optgroup");
+            container.label = group;
+            items.append(container);
+          }
+          container.append(new Option(name, id));
+        }
+        select.replaceChildren(items);
       }
       select.disabled = !options.length;
       select.value = options.some(([id]) => id === value) ? value : entries[0][0];
@@ -249,19 +327,13 @@
     renderReadings() {
       const t = this.t;
       const nodes = this.sources.filter(isNode);
-      const names = nodes.map(s => [s.entity_id, this.alias(s.attributes.device) || s.entity_id]);
-      names.sort((a, b) => a[1].localeCompare(b[1]));
-      const chosen = this.setOptions(this.picker, names, this.chosen, t.waiting);
-      if (this.chosen !== chosen) this.chosenPeer = null;
-      this.chosen = chosen;
-      const source = nodes.find(s => s.entity_id === chosen);
-      const links = source ? rowsOf(source).filter(row => row.peer) : [];
-      if (source && !isDown(source) && source.state !== "offline" &&
-          ["router", "border_router", "leader"].includes(source.attributes.role)) {
-        this.addInbound(links, source, nodes);
-      }
-      links.sort((a, b) => Number(a.quality === "trel") - Number(b.quality === "trel"));
-      this.chosenPeer = this.setOptions(this.neighbours, links.map(l => [l.peer_id ?? l.peer, this.alias(l.peer)]),
+      const names = this.devices.sort((a, b) => compareDevices(a, b, "type"))
+        .map(({ id, device, type }) => [id, device, t.types[type]]);
+      this.chosen = this.setOptions(this.picker, names, this.chosen, t.waiting);
+      const source = nodes.find(s => s.entity_id === this.chosen);
+      const links = source ? this.linksFor(source, nodes) : [];
+      const peers = links.map(l => ({ ...l, peer_id: l.peer_id ?? l.peer, peer: this.alias(l.peer) }));
+      this.chosenPeer = this.setOptions(this.neighbours, peers.sort(comparePeers).map(l => [l.peer_id, l.peer]),
         this.chosenPeer, t.empty);
       const link = links.find(l => (l.peer_id ?? l.peer) === this.chosenPeer);
       const status = source ? statusOf(source) : null;
@@ -307,7 +379,10 @@
       this.renderHistory(entities, !entities.length ? t.noHistory : directed ? "" : t.follows);
     }
 
-    addInbound(links, source, nodes) {
+    linksFor(source, nodes) {
+      const links = rowsOf(source).filter(row => row.peer);
+      if (isDown(source) || source.state === "offline" ||
+          !["router", "border_router", "leader"].includes(source.attributes.role)) return links;
       // Some links exist only in the neighbour's table. Swap the two dBm
       // directions, but keep LQI, errors and history tied to that reporter.
       for (const node of nodes) {
@@ -317,10 +392,11 @@
         const row = rowsOf(node).find(r => r.peer && (r.peer_id ?
           r.peer_id === source.attributes.thread_rssi_id : r.peer === source.attributes.device));
         if (!row) continue;
-        links.push({ ...row, peer: peer.device, peer_id: row.peer_id ? peer.thread_rssi_id : null,
+        links.push({ ...row, peer: peer.device, peer_role: peer.role, peer_id: row.peer_id ? peer.thread_rssi_id : null,
           reportedByPeer: true, child: row.parent, parent: false, next_hop_for: [],
           rssi: row.reverse_rssi, reverse_rssi: row.rssi });
       }
+      return links;
     }
 
     async renderHistory(entities, note) {
@@ -372,17 +448,79 @@
       this.mount(title, el("p", "observed", t.observed), ...rows);
     }
 
+    renderRouters() {
+      const t = this.t;
+      const routers = this.sources.filter(s => filters.coordinators(s.attributes))
+        .sort((a, b) => this.alias(a.attributes.device ?? a.entity_id).localeCompare(this.alias(b.attributes.device ?? b.entity_id)));
+      const heading = el("header", "", el("h2", "", this.config.title ?? t.border_routers));
+      if (!routers.length) return this.mount(heading, el("div", "message", t.noRouters));
+      const grid = el("div", "router-grid", ...routers.map(s => this.routerGroup(s)));
+      this.mount(heading, this.legend(t.routerDirection), grid);
+    }
+
+    routerGroup(state) {
+      const t = this.t;
+      const a = state.attributes;
+      const status = statusOf(state);
+      const links = this.linksFor(state, this.sources)
+        .sort((a, b) => this.alias(a.peer).localeCompare(this.alias(b.peer)));
+      const name = el("strong", "", this.alias(a.device ?? state.entity_id));
+      const badge = el("span", "router-status " + status, status === "ok" ? t.online : t[status] || t.unknown);
+      const summary = el("button", "router-summary", el("span", "router-title", name, badge));
+      summary.onclick = () => this.moreInfo(state.entity_id);
+      if (!isDown(state) && Number.isFinite(a.weakest_rssi)) {
+        summary.append(el("small", "router-min", t.minimum + " ",
+          el("b", "", a.weakest_rssi + " dBm"), a.weakest_peer ? " · " + this.alias(a.weakest_peer) : ""));
+      }
+      const group = el("section", "router-group", summary);
+      const children = links.filter(l => l.child);
+      const radio = links.filter(l => !l.child && l.quality !== "trel");
+      const lan = links.filter(l => l.quality === "trel");
+      for (const [label, rows] of [[t.connected, children], [children.length ? t.otherRadio : t.radio, radio], [t.trel, lan]]) {
+        if (!rows.length) continue;
+        group.append(el("h3", "", label, el("span", "", String(rows.length))));
+        for (const link of rows) {
+          const label = el("span", "", this.alias(link.peer));
+          if (link.warning) label.append(el("small", "warning", t[link.warning]));
+          const value = link.quality === "trel" ? t.trel :
+            (link.rssi ?? "–") + " / " + (link.reverse_rssi ?? "–");
+          const row = el("button", "router-link", indicator(link.quality, t[link.quality] || t.unknown),
+            label, el("span", link.quality === "trel" ? "sr-only" : "", value));
+          row.onclick = () => {
+            const neighbour = this.sources.find(s => link.peer_id ?
+              s.attributes.thread_rssi_id === link.peer_id : s.attributes.device === link.peer);
+            this.moreInfo(neighbour?.entity_id ?? link.id);
+          };
+          group.append(row);
+        }
+      }
+      if (!links.length && status === "ok") {
+        // The router can count children without a matching device status sensor.
+        const observed = a.radio_neighbors ? t.radio + " " + a.radio_neighbors : t.empty;
+        group.append(el("div", "message", observed));
+      }
+      return group;
+    }
+
+    legend(direction) {
+      const t = this.t;
+      const range = (quality, limits) => el("span", "range", indicator(quality, t[quality]), limits);
+      return el("div", "legend", el("span", "", direction),
+        el("span", "scale", range("good", "≥ −75"), range("fair", "−85…−76"), range("poor", "< −85")),
+        el("span", "help", t.help), el("span", "missing", "– " + t.noValue));
+    }
+
     buildTable() {
       const t = this.language = this.t;
       this.counts = el("span", "counts");
       this.counts.setAttribute("aria-live", "polite");
       const heading = el("header", "", el("h2", "", this.config.title ?? "Thread RSSI"), this.counts);
-      this.tabs = el("div", "tabs");
-      for (const key of new Set(["all", "border_routers", "issues", this.config.filter ?? "all"])) {
-        const tab = el("button", "", t[key]);
-        tab.dataset.filter = key;
-        tab.onclick = () => { this.filter = key; this.renderRows(); };
-        this.tabs.append(tab);
+      this.issueToggle = null;
+      if (this.filter !== "issues") {
+        this.issueCount = el("span", "issue-count");
+        this.issueToggle = el("button", "issue-toggle", t.issues, this.issueCount);
+        this.issueToggle.title = t.issuesHint;
+        this.issueToggle.onclick = () => { this.issuesOnly = !this.issuesOnly; this.renderRows(); };
       }
       const search = el("input");
       search.type = "search";
@@ -393,34 +531,30 @@
       search.oninput = () => { this.query = search.value; this.renderRows(); };
       const sort = el("select");
       sort.setAttribute("aria-label", t.sort);
-      for (const key of ["name", "weakest", "highest"]) sort.append(new Option(t[key], key));
+      for (const key of ["type", "name", "weakest", "highest"]) sort.append(new Option(t[key], key));
       sort.value = this.sort;
       sort.onchange = () => { this.sort = sort.value; this.renderRows(); };
       const headings = [t.device, t.peer, "RSSI · dBm", "LQI", t.errorRate];
       this.table = el("table", "", el("thead", "", el("tr", "", ...headings.map(v => el("th", "", v)))));
-      const range = (quality, limits) => el("span", "range", indicator(quality, t[quality]), limits);
-      const legend = el("footer", "legend", el("span", "", t.direction),
-        el("span", "scale", range("good", "≥ −75"), range("fair", "−85…−76"), range("poor", "< −85")),
-        el("span", "", t.help), el("span", "missing", "– " + t.noValue));
-      const controls = el("div", "tools", this.tabs, el("div", "fields", search, sort));
-      this.mount(el("div", "toolbar", heading, controls), this.table, legend);
+      const toolbar = el("div", "toolbar", heading);
+      if (this.issueToggle) toolbar.append(this.issueToggle);
+      toolbar.append(el("div", "fields", search, sort));
+      this.mount(toolbar, this.legend(t.direction), this.table);
     }
 
     renderRows() {
       const t = this.t;
-      for (const tab of this.tabs.children) {
-        tab.setAttribute("aria-pressed", String(this.filter === tab.dataset.filter));
-      }
       const query = this.query.trim().toLowerCase();
-      const rows = this.rows.filter(filters[this.filter]).filter(r =>
+      const matches = this.rows.filter(filters[this.filter]).filter(r =>
         [r.device, r.peer, ...(r.next_hop_for ?? []).map(name => this.alias(name))]
           .some(name => name?.toLowerCase().includes(query)));
-      const byName = (a, b) => a.device.localeCompare(b.device) || (b.rssi ?? -200) - (a.rssi ?? -200);
-      rows.sort((a, b) => {
-        if (this.sort === "weakest") return weakest(a) - weakest(b) || byName(a, b);
-        if (this.sort === "highest") return (b.error_rate ?? -1) - (a.error_rate ?? -1) || byName(a, b);
-        return byName(a, b);
-      });
+      const affected = matches.filter(issue);
+      if (this.issueToggle) {
+        this.issueCount.textContent = String(new Set(affected.map(r => r.id)).size);
+        this.issueToggle.setAttribute("aria-pressed", String(this.issuesOnly));
+      }
+      const rows = this.issuesOnly ? affected : matches;
+      rows.sort((a, b) => compareDevices(a, b, this.sort) || comparePeers(a, b));
       // The first row of each group is its worst link in the two diagnostic sorts.
       // Map preserves that ordering even when several devices share a display name.
       const groups = new Map();
@@ -428,11 +562,29 @@
         if (!groups.has(row.id)) groups.set(row.id, []);
         groups.get(row.id).push(row);
       }
-      const devices = !query && this.filter === "all" ? this.sources.length : groups.size;
-      this.counts.textContent = t.devices + " " + devices + "  ·  " + t.links + " " + rows.filter(r => r.peer).length;
-      this.table.replaceChildren(this.table.tHead, ...Array.from(groups.values(), group => this.renderGroup(group)));
+      this.counts.textContent = t.devices + " " + groups.size + "  ·  " + t.links + " " + rows.filter(r => r.peer).length;
+      const counts = new Map();
+      if (this.sort === "type" && !this.config.entity) {
+        for (const [{ type }] of groups.values()) counts.set(type, (counts.get(type) ?? 0) + 1);
+      }
+      const bodies = Array.from(groups.values(), group => {
+        const body = this.renderGroup(group);
+        const type = group[0].type;
+        if (counts.has(type)) {
+          const icon = el("ha-icon");
+          icon.setAttribute("icon", typeIcons[type]);
+          icon.setAttribute("aria-hidden", "true");
+          const title = el("th", "", el("div", "", icon, t.types[type], el("span", "", String(counts.get(type)))));
+          title.colSpan = 5;
+          body.prepend(el("tr", "type-heading", title));
+          counts.delete(type);
+        }
+        return body;
+      });
+      this.table.replaceChildren(this.table.tHead, ...bodies);
       if (!rows.length) {
-        const message = el("td", "message", this.sources.length ? t.none : t.waiting);
+        const message = el("td", "message", !this.sources.length ? t.waiting :
+          !query && (this.issuesOnly || this.filter === "issues") ? t.noIssues : t.none);
         message.colSpan = 5;
         this.table.append(el("tbody", "", el("tr", "", message)));
       }
@@ -444,13 +596,20 @@
       const button = el("button", "device", r.device);
       button.title = t.more;
       const role = r.role === "unknown" ? "–" : t[r.role] || r.role || "–";
-      const source = el("th", "source", button, el("small", "", r.role_cached ? role + " · " + t.cached : role));
+      const source = el("th", "source", button);
+      if (this.sort === "type" && !this.config.entity && r.role === "border_router" && !r.role_cached) {
+        button.title = role + " · " + t.more;
+      } else {
+        source.append(el("small", "", r.role_cached ? role + " · " + t.cached : role));
+      }
       source.scope = "rowgroup";
       source.rowSpan = group.length;
       if (r.warning) source.append(el("small", "warning " + r.warning, t[r.warning]));
       const body = el("tbody", "", ...group.map(link => this.renderRow(link)));
       body.firstChild.prepend(source);
-      body.onclick = () => this.moreInfo(r.id);
+      body.onclick = event => {
+        if (event.target.closest(".reading")) this.moreInfo(r.id);
+      };
       return body;
     }
 
@@ -501,27 +660,25 @@
     button, select, .reading { cursor:pointer; }
     button:focus-visible, input:focus-visible, select:focus-visible { outline:2px solid var(--accent); }
     .sr-only { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
-    header, .tools, .tabs, .fields, .label, .scale { display:flex; align-items:center; gap:10px; }
-    header, .tools { justify-content:space-between; flex-wrap:wrap; padding:12px 16px 0; }
+    header, .toolbar, .fields, .issue-toggle, .label, .scale { display:flex; align-items:center; gap:10px; }
+    header { justify-content:space-between; flex-wrap:wrap; padding:14px 16px 0; }
     h2 { line-height:1.25; font-size:18px; font-weight:550; letter-spacing:-.4px; margin:0; overflow-wrap:anywhere; }
     .counts, small, th, .legend { color:var(--muted); font-size:12px; font-weight:400; }
-    .tools { padding:8px 16px 10px; font-size:13px; }
-    .tabs { gap:4px; flex-wrap:wrap; }
-    .tabs button { border-radius:20px; padding:6px 11px; }
-    .tabs button[aria-pressed=true] { color:color-mix(in srgb,var(--accent) 66%,currentColor);
-      font-weight:600; background:color-mix(in srgb,var(--accent) 12%,transparent); }
-    .fields { flex:1 1 270px; max-width:360px; gap:6px; }
+    .toolbar { flex-wrap:wrap; padding:14px 16px 0; font-size:13px; }
+    .toolbar header { padding:0; justify-content:start; gap:3px 14px; flex:1 1 190px; }
+    .issue-toggle { border:1px solid var(--line); border-radius:9px; padding:5px 9px; gap:7px; height:32px; }
+    .issue-count { font-weight:600; background:var(--wash); min-width:19px; line-height:19px; padding:0 4px;
+      border-radius:10px; font-variant-numeric:tabular-nums; }
+    .issue-toggle[aria-pressed=true] { color:color-mix(in srgb,var(--accent) 66%,currentColor);
+      border-color:currentColor; background:color-mix(in srgb,var(--accent) 12%,transparent); }
+    .issue-toggle[aria-pressed=true]::before { content:"✓"; }
+    .fields { flex:1 1 260px; max-width:360px; gap:6px; }
     input, select { border-radius:9px; background:var(--wash); padding:6px 8px; height:32px; }
     input { flex:1; width:0; }
     input::placeholder { color:var(--muted); }
     select { max-width:46%; }
-    option { color:var(--primary-text-color); background:var(--card-background-color); }
-    @container (min-width:880px) {
-      .toolbar { display:flex; align-items:center; padding:10px 16px; gap:24px; }
-      .toolbar header { padding:0; display:block; max-width:32%; }
-      .tools { padding:0; flex:1; }
-    }
-    table { line-height:19px; border-collapse:collapse; width:100%; table-layout:fixed; text-align:left; }
+    option, optgroup { color:var(--primary-text-color); background:var(--card-background-color); }
+    table { color:inherit; font-size:inherit; line-height:19px; border-collapse:collapse; width:100%; table-layout:fixed; text-align:left; }
     th, td { padding:5px 8px; overflow-wrap:anywhere; }
     tbody :is(th,td) { vertical-align:top; }
     .label { align-items:flex-start; }
@@ -536,8 +693,15 @@
     th:nth-child(5) { width:72px; }
     th:nth-child(n+3), .value, .lan { text-align:right; font-variant-numeric:tabular-nums; }
     .source { color:inherit; font-size:inherit; text-align:left; }
-    tbody:hover .source { background:var(--wash); }
-    .reading:hover, .reading:focus-within, .tabs button:hover, .metric:hover { background:var(--wash); }
+    tbody:has(.reading:hover) .source { background:var(--wash); }
+    .type-heading { background:color-mix(in srgb,currentColor 4%,transparent); }
+    .type-heading th { padding-block:5px; border-bottom:1px solid var(--line);
+      color:color-mix(in srgb,var(--muted) 72%,var(--primary-text-color,#202933)); }
+    .type-heading div { display:flex; gap:7px; align-items:center; font-weight:550; letter-spacing:.2px; }
+    .type-heading ha-icon { --mdc-icon-size:15px; width:15px; height:15px; display:inline-flex; }
+    .type-heading span { margin-left:auto; font-variant-numeric:tabular-nums; }
+    .reading:hover, .reading:focus-within, .issue-toggle:hover, .metric:hover,
+    .router-summary:hover, .router-link:hover { background:var(--wash); }
     .device { text-align:left; overflow-wrap:anywhere; font-weight:550; }
     small { display:block; margin-top:2px; }
     .source small, .peer small { display:inline-block; margin:0 0 0 8px; font-size:11.5px; line-height:15px; }
@@ -558,7 +722,7 @@
     .good { color:var(--success-color,#16805a); }
     .fair { color:var(--warning-color,#ba7207); }
     .poor, .timeout, .error, .stale, .partial, .source .warning { color:color-mix(in srgb,var(--error-color,#c63632) 76%,currentColor); }
-    .legend { display:flex; flex-wrap:wrap; align-items:center; gap:5px 20px; padding:10px 18px; line-height:1.4; }
+    .legend { display:flex; flex-wrap:wrap; align-items:center; gap:5px 20px; padding:10px 16px 12px; line-height:1.4; }
     .legend .scale { gap:6px 14px; flex-wrap:wrap; }
     .range, .missing { display:inline-flex; align-items:center; gap:5px; white-space:nowrap; font-variant-numeric:tabular-nums; }
     .range .signal { transform:scale(.8); }
@@ -567,6 +731,26 @@
       padding:9px 16px; gap:10px; border-top:1px solid var(--line); overflow-wrap:anywhere; }
     .coordinator strong { font-weight:550; }
     .reading-value { text-align:right; font-variant-numeric:tabular-nums; }
+    .router-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,324px),1fr));
+      align-items:start; gap:12px; padding:0 16px 16px; }
+    .router-group { border:1px solid var(--line); border-radius:12px; overflow:hidden; }
+    .router-group button { width:100%; text-align:left; overflow-wrap:anywhere; }
+    .router-group button:focus-visible { outline-offset:-2px; }
+    .router-title, .router-group h3 { display:flex; align-items:center; justify-content:space-between; gap:10px; }
+    .router-summary { display:block; padding:14px 12px; background:var(--wash); }
+    .router-title strong { font-size:17px; font-weight:550; }
+    .router-status { font-size:12px; text-align:right; }
+    .router-status.ok::before { content:""; display:inline-block; width:7px; height:7px; border-radius:50%;
+      background:var(--success-color,#16805a); margin-right:6px; }
+    .router-min { margin-top:6px; line-height:1.45; }
+    .router-min b { font-weight:600; white-space:nowrap; color:var(--primary-text-color,inherit); }
+    .router-group h3 { color:var(--muted); font-size:12px; padding:10px 12px 5px;
+      font-weight:550; margin:0; border-top:1px solid var(--line); }
+    .router-link { font-size:13px; display:grid; grid-template-columns:17px 1fr auto;
+      align-items:center; gap:9px; padding:8px 12px; line-height:1.35; }
+    .router-link + .router-link { border-top:1px solid color-mix(in srgb,var(--line) 45%,transparent); }
+    .router-link span:last-child { white-space:nowrap; font-variant-numeric:tabular-nums; }
+    .router-link .warning { color:var(--error-color,#c63632); }
     .metric { display:block; width:100%; text-align:left; padding:18px; overflow-wrap:anywhere; }
     .metric span { color:var(--muted); }
     .metric strong { display:block; font-size:30px; font-weight:500; margin-top:6px; }
@@ -592,7 +776,10 @@
       .reading-tile strong { font-size:22px; }
     }
     @container (max-width:620px) {
-      header, .tools { padding-left:12px; padding-right:12px; gap:5px; }
+      header, .toolbar { padding:12px 12px 0; gap:8px; }
+      .toolbar header { display:block; flex-basis:130px; }
+      .router-grid { padding:0 10px 10px; }
+      .router-link { min-height:40px; }
       .label { gap:6px; }
       .label .signal { margin-top:.5px; }
       .legend { padding:9px 12px; gap:5px 12px; font-size:11.5px; }
@@ -601,7 +788,7 @@
       .observed { margin-inline:12px; }
       .coordinator { padding:9px 12px; }
       .fields { max-width:none; flex-basis:100%; }
-      .tabs button { padding:6px 8px; }
+      .issue-toggle, input, select { height:38px; }
       table, tbody { display:block; font-size:13px; line-height:17px; }
       thead { display:none; }
       tbody { border-bottom:0; }
@@ -609,6 +796,8 @@
       tr { display:grid; grid-template-columns:2fr 1fr 1fr; gap:3px 4px; align-items:center;
         padding:0 12px 6px; }
       tr + tr { border-top:1px solid color-mix(in srgb,var(--line) 45%,transparent); }
+      tr.type-heading { display:block; padding:0; }
+      tr.type-heading th { display:block; padding:8px 12px; }
       tr td, tr td:last-child, tbody tr + tr td { border:0; padding:0; }
       .source, .peer, .status, .message { grid-column:1/-1; }
       th.source:first-child { padding:6px 12px; background:var(--wash); margin:0 -12px; }
@@ -621,8 +810,6 @@
     @container (max-width:420px) {
       .value { font-size:12px; }
       .value small { font-size:11px; }
-      .tabs { gap:0; }
-      .tabs button { padding:6px; }
     }
     @container (max-width:310px) {
       .value small { display:block; margin:0; }
