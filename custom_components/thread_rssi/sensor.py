@@ -170,6 +170,9 @@ class ThreadSensor(CoordinatorEntity[ThreadCoordinator], SensorEntity):
     def extra_state_attributes(self) -> dict | None:
         """Make the current rows discoverable without a second frontend API."""
         reading = self.coordinator.data.get(self._key)
+        if reading and self._metric == "quality" and self.coordinator.last_update_success:
+            if link := self._link(reading):
+                return {"parent": link.parent, "next_hop_for": list(link.next_hop_for)}
         if not reading or self._metric != "status":
             return None
         if not self.coordinator.last_update_success:

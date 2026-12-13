@@ -14,6 +14,8 @@
     sort: "Sort by", weakest: "Weakest first", highest: "Most errors", name: "Name",
     devices: "Devices", links: "Links", none: "No matches", waiting: "No Thread RSSI sensors found",
     direction: "dBm at device / at neighbour", more: "Show details",
+    parent: "Parent", nextHop: "Likely hop to",
+    routeHint: "Estimated from the routing table. Actual packet paths can vary.",
     radio: "Radio neighbours", noRouters: "No border routers found",
     observed: "Weakest measured signal, including reports from neighbours. Some links are measured in only one direction.",
     help: "The weaker direction sets the colour. A dash means no value. TREL uses the LAN.",
@@ -29,6 +31,8 @@
     sort: "Sortieren nach", weakest: "Schwächste zuerst", highest: "Meiste Fehler", name: "Name",
     devices: "Geräte", links: "Verbindungen", none: "Keine Treffer", waiting: "Keine Thread-RSSI-Sensoren gefunden",
     direction: "dBm am Gerät / am Nachbarn", more: "Details anzeigen",
+    parent: "Parent", nextHop: "Vermutlicher Hop zu",
+    routeHint: "Aus der Routingtabelle abgeleitet. Einzelne Pakete können andere Wege nehmen.",
     radio: "Funknachbarn", noRouters: "Keine Border Router gefunden",
     observed: "Schwächstes gemessenes Signal einschließlich der Meldungen von Nachbarn. Einige Verbindungen sind nur einseitig messbar.",
     help: "Die schwächere Richtung bestimmt die Farbe. Ein Strich bedeutet, dass der Wert fehlt. TREL nutzt das LAN.",
@@ -164,7 +168,7 @@
 
     getCardSize() {
       if (this.filter === "coordinators") return 2 + (this.sources?.length ?? 0);
-      return this.table ? 3 + Math.ceil(this.body.childElementCount * 0.62) : 2;
+      return this.table ? 3 + Math.ceil((this.table.rows.length - 1) * 0.62) : 2;
     }
     getGridOptions() { return { columns: 12, rows: "auto" }; }
 
@@ -228,10 +232,8 @@
       for (const key of ["name", "weakest", "highest"]) sort.append(new Option(t[key], key));
       sort.value = this.sort;
       sort.onchange = () => { this.sort = sort.value; this.renderRows(); };
-      this.body = el("tbody");
-      this.table = el("table", "",
-        el("thead", "", el("tr", "", ...[t.device, t.peer, "RSSI · dBm", "LQI", t.errorRate].map(v => el("th", "", v)))),
-        this.body);
+      const headings = [t.device, t.peer, "RSSI · dBm", "LQI", t.errorRate];
+      this.table = el("table", "", el("thead", "", el("tr", "", ...headings.map(v => el("th", "", v)))));
       const legend = el("details", "", el("summary", "", t.direction),
         el("div", "scale", indicator("good", t.good), "≥ −75", indicator("fair", t.fair), "−85…−76", indicator("poor", t.poor), "< −85"),
         t.help);
@@ -246,42 +248,67 @@
       }
       const query = this.query.trim().toLowerCase();
       const rows = this.rows.filter(filters[this.filter]).filter(r =>
-        [r.device, r.peer].some(name => name?.toLowerCase().includes(query)));
+        [r.device, r.peer, ...(r.next_hop_for ?? []).map(name => this.alias(name))]
+          .some(name => name?.toLowerCase().includes(query)));
       const byName = (a, b) => a.device.localeCompare(b.device) || (b.rssi ?? -200) - (a.rssi ?? -200);
       rows.sort((a, b) => {
         if (this.sort === "weakest") return weakest(a) - weakest(b) || byName(a, b);
         if (this.sort === "highest") return (b.error_rate ?? -1) - (a.error_rate ?? -1) || byName(a, b);
         return byName(a, b);
       });
-      const devices = !query && this.filter === "all" ? this.sources.length : new Set(rows.map(r => r.id)).size;
+      // The first row of each group is its worst link in the two diagnostic sorts.
+      // Map preserves that ordering even when several devices share a display name.
+      const groups = new Map();
+      for (const row of rows) {
+        if (!groups.has(row.id)) groups.set(row.id, []);
+        groups.get(row.id).push(row);
+      }
+      const devices = !query && this.filter === "all" ? this.sources.length : groups.size;
       this.counts.textContent = t.devices + " " + devices + "  ·  " + t.links + " " + rows.filter(r => r.peer).length;
-      this.body.replaceChildren(...rows.map(row => this.renderRow(row)));
+      this.table.replaceChildren(this.table.tHead, ...Array.from(groups.values(), group => this.renderGroup(group)));
       if (!rows.length) {
         const message = el("td", "message", this.sources.length ? t.none : t.waiting);
         message.colSpan = 5;
-        this.body.append(el("tr", "", message));
+        this.table.append(el("tbody", "", el("tr", "", message)));
       }
+    }
+
+    renderGroup(group) {
+      const t = this.t;
+      const r = group[0];
+      const button = el("button", "device", r.device);
+      button.title = t.more;
+      const role = r.role === "unknown" ? "–" : t[r.role] || r.role || "–";
+      const source = el("th", "source", button, el("small", "", r.role_cached ? role + " · " + t.cached : role));
+      source.scope = "rowgroup";
+      source.rowSpan = group.length;
+      if (r.warning) source.append(el("small", "warning " + r.warning, t[r.warning]));
+      const body = el("tbody", "", ...group.map(link => this.renderRow(link)));
+      body.firstChild.prepend(source);
+      body.onclick = () => this.moreInfo(r.id);
+      return body;
     }
 
     renderRow(r) {
       const t = this.t;
-      const button = el("button", "device", r.device);
-      button.title = t.more;
-      const role = r.role === "unknown" ? "–" : t[r.role] || r.role || "–";
-      const row = el("tr", "reading",
-        el("td", "source", el("div", "label", indicator(r.quality, t[r.quality] || t.unknown),
-          el("div", "", button, el("small", "", r.role_cached ? role + " · " + t.cached : role)))));
-      if (r.warning) button.after(el("small", "warning " + r.warning, t[r.warning]));
-      row.onclick = () => this.moreInfo(r.id);
+      const row = el("tr", "reading");
+      const signal = indicator(r.quality, t[r.quality] || t.unknown);
       if (!r.peer) {
-        const status = el("td", "status " + r.quality, t[r.quality] || t.unknown);
+        const status = el("td", "status " + r.quality, el("div", "label", signal, t[r.quality] || t.unknown));
         status.colSpan = 4;
         row.append(status);
         return row;
       }
-      const peer = el("td", "peer", r.peer);
+      const peer = el("div", "", r.peer);
       if (r.peer_role && r.peer_role !== "unknown") peer.append(el("small", "", t[r.peer_role] || r.peer_role));
-      row.append(peer);
+      if (r.parent === true) peer.append(el("small", "parent", t.parent));
+      if (Array.isArray(r.next_hop_for) && r.next_hop_for.length) {
+        const destinations = r.next_hop_for.map(name => this.alias(name)).join(", ");
+        const hint = el("small", "route", t.nextHop + " " + destinations);
+        hint.title = t.routeHint;
+        peer.append(hint);
+      }
+      row.append(el("td", "peer", el("div", "label", signal, peer)));
       if (r.quality === "trel") {
         const lan = el("td", "lan", t.trel);
         lan.colSpan = 3;
@@ -325,18 +352,25 @@
       .tools { padding:0; flex:1; }
     }
     table { line-height:19px; border-collapse:collapse; width:100%; table-layout:fixed; text-align:left; }
-    th, td { padding:5px 8px; border-bottom:1px solid var(--line); overflow-wrap:anywhere; }
-    th { background:var(--wash); border-top:1px solid var(--line); }
-    th:first-child, td:first-child { padding-left:18px; }
+    th, td { padding:5px 8px; overflow-wrap:anywhere; }
+    thead, tbody { border-block:1px solid var(--line); }
+    tbody tr + tr td { border-top:1px solid color-mix(in srgb,var(--line) 45%,transparent); }
+    thead { background:var(--wash); }
+    th:first-child { padding-left:18px; }
     th:last-child, td:last-child { padding-right:18px; }
     th:nth-child(3) { width:120px; }
     th:nth-child(4) { width:48px; }
     th:nth-child(5) { width:72px; }
     th:nth-child(n+3), .value, .lan { text-align:right; font-variant-numeric:tabular-nums; }
+    .source { color:inherit; font-size:inherit; text-align:left; }
+    tbody:hover .source { background:var(--wash); }
     .reading:hover, .reading:focus-within, .tabs button:hover, .metric:hover { background:var(--wash); }
     .device { text-align:left; overflow-wrap:anywhere; font-weight:550; }
     small { display:block; margin-top:2px; }
     .source small, .peer small { display:inline-block; margin:0 0 0 8px; font-size:11.5px; line-height:15px; }
+    .peer .parent { background:color-mix(in srgb,var(--accent) 10%,transparent);
+      color:color-mix(in srgb,var(--accent) 65%,currentColor); border-radius:5px; padding:1px 5px; font-weight:550; }
+    .peer .route { display:block; margin:1px 0 0; cursor:help; }
     .value small { display:none; }
     .status, .lan, .message { color:var(--muted); }
     .message { padding:22px; text-align:center; }
@@ -362,23 +396,27 @@
     @container (max-width:620px) {
       header, .tools { padding-left:12px; padding-right:12px; gap:5px; }
       .label { gap:6px; }
-      .source small, .peer small { display:block; margin:0; }
+      .source small, .peer small { margin-left:6px; }
+      .peer .route { margin-left:0; }
       .observed { margin-inline:12px; }
       .coordinator { padding:9px 12px; }
       .fields { max-width:none; flex-basis:100%; }
       .tabs button { padding:6px 8px; }
       table, tbody { display:block; font-size:13px; line-height:17px; }
       thead { display:none; }
-      tr { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:4px 5px;
-        padding:7px 12px; border-bottom:1px solid var(--line); align-items:center; }
-      tr:first-child { border-top:1px solid var(--line); }
-      tr td, tr td:first-child, tr td:last-child { border:0; padding:0; }
-      .source, .peer, .status, .value:nth-child(3) { grid-column:span 2; }
-      .peer, .status { text-align:right; }
-      .message, .lan { grid-column:1/-1; text-align:center; }
+      tbody { border-bottom:0; }
+      tbody:last-child { border-bottom:1px solid var(--line); }
+      tr { display:grid; grid-template-columns:2fr 1fr 1fr; gap:3px 4px; align-items:center;
+        padding:0 12px 6px; }
+      tr + tr { border-top:1px solid color-mix(in srgb,var(--line) 45%,transparent); }
+      tr td, tr td:last-child, tbody tr + tr td { border:0; padding:0; }
+      .source, .peer, .status, .message { grid-column:1/-1; }
+      th.source:first-child { padding:6px 12px; background:var(--wash); margin:0 -12px; }
+      .peer, .status { padding-top:3px; }
+      .lan { grid-column:1/-1; text-align:left; padding-left:23px; }
       .value { font-size:13px; }
       .value small { display:inline; margin-right:4px; font-size:11px; }
-      .value:nth-child(3) { text-align:left; }
+      .peer + .value { text-align:left; }
     }
     @container (max-width:420px) {
       .value { font-size:12px; }

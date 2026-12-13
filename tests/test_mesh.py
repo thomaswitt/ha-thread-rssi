@@ -51,11 +51,13 @@ class MeshTest(unittest.TestCase):
         readings = build_mesh([leaf, parent])
         self.assertEqual(readings["b"].status, "empty")
         link = readings["a"].links["b"]
+        self.assertTrue(link.parent)
         self.assertEqual((link.peer, link.reverse_rssi, link.quality), ("Desk", -88, "poor"))
         parent.neighbors.clear()
         parent.status = "timeout"
         readings = build_mesh([leaf, parent])
         self.assertIsNone(readings["a"].links["b"].reverse_rssi)
+        self.assertFalse(readings["a"].links["b"].parent)
         self.assertEqual(readings["b"].status, "timeout")
 
     def test_parent_only_keeps_failed_read_and_rejects_ambiguous_parent(self):
@@ -110,6 +112,69 @@ class MeshTest(unittest.TestCase):
         readings = build_mesh([hub, plug, leaf])
         self.assertEqual(readings["a"].status, "unmeasured")
         self.assertEqual(readings["a"].summary["radio_neighbors"], 2)
+
+    def test_router_hints_compare_whole_cost_and_resolve_local_destination(self):
+        source = Node(
+            "a",
+            "Lamp",
+            "0000000000000001",
+            "router",
+            "ok",
+            [Neighbor("0000000000000002", -50, 3), Neighbor("0000000000000003", -87, 2)],
+        )
+        hub = Node("b", "Bridge", "0000000000000002", "border_router", "ok")
+        outlet = Node("c", "Outlet", "0000000000000003", "router", "ok")
+        local = Node(
+            "d",
+            "Local",
+            "0000000000000004",
+            "border_router",
+            "ok",
+            [Neighbor(hub.ext, None, None, trel=True)],
+            router_id=0,
+        )
+
+        def link(rid, addr, hop, q):
+            return {
+                "0": addr,
+                "1": rid << 10,
+                "2": rid,
+                "3": hop,
+                "4": 1,
+                "5": q,
+                "6": q,
+                "8": True,
+                "9": bool(q),
+            }
+
+        first = link(2, 2, 3, 3)
+        far = link(3, 3, 2, 1)
+        remote = link(0, 0, 2, 0)
+        source.routes = [first, far, remote, link(1, 1, 63, 0)]
+
+        def links():
+            return build_mesh([source, hub, outlet, local])["a"].links
+
+        self.assertEqual(links()["b"].next_hop_for, ("Outlet", "Local"))
+        self.assertFalse(links()["c"].next_hop_for)
+        # A tie stays direct. A local router ID on another network is not a match.
+        far.update({"5": 2, "6": 2})
+        local.neighbors.clear()
+        self.assertEqual(links()["b"].next_hop_for, ("Router 0",))
+        for bad in (
+            {"3": 63},
+            {"3": True},
+            {"8": False},
+            {"4": 0},
+            {"4": 15},
+            {"9": None},
+            {"1": 3},
+        ):
+            source.routes = [first, remote | bad]
+            self.assertFalse(links()["b"].next_hop_for)
+        for invalid in ([], [first, first, remote], [first | {"9": False}, remote], [None, {}]):
+            source.routes = invalid
+            self.assertFalse(links()["b"].next_hop_for)
 
     def test_unknown_peer_and_statuses(self):
         device = Node("one", "Plug", "01", "router", "ok", [Neighbor("02", None, None)])

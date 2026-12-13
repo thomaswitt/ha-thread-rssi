@@ -131,7 +131,14 @@ async def exercise(hass):
         assert link["lqi"] == 3 and link["error_rate"] == 0
         signals = signal()
         assert "-64" in signals.values(), signals
-        read.assert_awaited_with(42, ["0/53/1", "0/53/7"])
+        read.assert_awaited_with(42, ["0/53/1", "0/53/7", "0/53/8"])
+        # Optional route diagnostics cannot hide otherwise available radio data.
+        for failure in ({}, TimeoutError()):
+            read.side_effect = [failure, read.return_value]
+            await entry.runtime_data.async_refresh()
+            read.assert_awaited_with(42, ["0/53/1", "0/53/7"])
+            read.side_effect = None
+            assert signal() == signals
         otbr.state = ConfigEntryState.SETUP_RETRY
         await entry.runtime_data.async_refresh()
         assert hass.states.get(node.entity_id).attributes["links"][0]["peer"] == "Example router"
@@ -162,6 +169,12 @@ async def exercise(hass):
         await hass.async_block_till_done()
         assert "-82" in signal().values()
         assert hass.states.get(node.entity_id).attributes["links"][0]["quality"] == "fair"
+        quality = next(
+            hass.states.get(sensor.entity_id)
+            for sensor in sensors
+            if hass.states.get(sensor.entity_id).state == "fair"
+        )
+        assert quality.attributes["parent"] and not quality.attributes["next_hop_for"]
         hub = next(
             s
             for s in hass.states.async_all("sensor")
@@ -177,6 +190,8 @@ async def exercise(hass):
         assert missed.state == "timeout"
         assert missed.attributes["links"][0]["rssi"] is None
         assert missed.attributes["links"][0]["reverse_rssi"] == -82
+        assert missed.attributes["links"][0]["parent"]
+        read.assert_awaited_with(42, ["0/53/1", "0/53/7"])
         read.side_effect = None
 
         child = snapshot["neighbors"].pop(0)
@@ -213,6 +228,7 @@ async def exercise(hass):
         assert hass.states.get(hub.entity_id).state == "stale"
         assert hass.states.get(remote.entity_id).state == "stale"
         assert "-71" not in signal().values()
+        assert not hass.states.get(quality.entity_id).attributes["parent"]
         path.unlink()
 
         # Parent changes must keep the original device's sensor IDs.

@@ -42,7 +42,7 @@ def _valid_table(ext: str, rows: list[dict]) -> bool:
     )
 
 
-def read_snapshot(path: str) -> tuple[str, list[dict], list[dict]] | None:
+def read_snapshot(path: str) -> tuple[str, list[dict], list[dict], int | None] | None:
     """Return a recent local snapshot, None if absent, or raise ValueError."""
     try:
         fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
@@ -67,8 +67,15 @@ def read_snapshot(path: str) -> tuple[str, list[dict], list[dict]] | None:
     finally:
         os.close(fd)
 
-    if not isinstance(data, dict) or set(data) - {"remotes"} != {"timestamp", "ext", "neighbors"}:
+    if not isinstance(data, dict) or set(data) - {"remotes", "router_id"} != {
+        "timestamp",
+        "ext",
+        "neighbors",
+    }:
         raise ValueError("Invalid OTBR snapshot")
+    router_id = data.get("router_id")
+    if "router_id" in data and (type(router_id) is not int or not 0 <= router_id <= 62):
+        raise ValueError("Invalid OTBR router ID")
     timestamp = data["timestamp"]
     if type(timestamp) is not int or not -5 <= time.time() - timestamp <= 150:
         raise ValueError("Expired OTBR snapshot")
@@ -88,4 +95,4 @@ def read_snapshot(path: str) -> tuple[str, list[dict], list[dict]] | None:
         ):
             raise ValueError("Invalid remote OTBR table")
         targets.remove(remote["ext"])
-    return ext, rows, remotes
+    return ext, rows, remotes, router_id

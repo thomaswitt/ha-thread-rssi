@@ -78,8 +78,15 @@ is marked as TREL. Connections between other TREL peers are omitted because
 the reply cannot identify their transport. The helper rechecks each router's
 short address before publishing. A single successful table is flagged
 `partial`. If both requests fail or the router changed addresses, that
-router is omitted. Remove the flag and repeat the two commands to return to
-local measurements only.
+router is omitted.
+
+When a verified peer reports the local router's extended address in its
+router neighbor table, the snapshot also includes the local `router_id`
+(0–62). Conflicting or invalid IDs are omitted. This uses the existing
+responses and adds no queries. Router IDs can change over time.
+
+Remove the flag and repeat the two commands to return to local measurements
+only.
 
 ## Remove
 

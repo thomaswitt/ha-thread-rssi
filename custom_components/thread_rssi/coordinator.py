@@ -18,6 +18,7 @@ from .const import DEFAULT_INTERVAL, DOMAIN, INTERVAL
 from .mesh import (
     ROLE_PATH,
     ROLES,
+    ROUTE_PATH,
     TABLE_PATH,
     Neighbor,
     Node,
@@ -31,6 +32,7 @@ from .snapshot import read_snapshot
 _LOGGER = logging.getLogger(__name__)
 MAX_CONCURRENT = 8
 NODE_TIMEOUT = 15
+ROUTER_TABLE_TIMEOUT = 7
 POLL_BUDGET = 45
 
 
@@ -39,13 +41,26 @@ async def _read_node(client, node_id: int, node: Node, slots: asyncio.Semaphore)
         node.status = "timeout"
         try:
             async with asyncio.timeout(NODE_TIMEOUT):
-                result = await client.read_attribute(node_id, [ROLE_PATH, TABLE_PATH])
+                paths = [ROLE_PATH, TABLE_PATH]
+                if node.role in ("router", "leader"):
+                    try:
+                        # Leave time for a basic read if the optional table stalls.
+                        async with asyncio.timeout(ROUTER_TABLE_TIMEOUT):
+                            result = await client.read_attribute(node_id, [*paths, ROUTE_PATH])
+                    except (TimeoutError, MatterError, MatterClientException):
+                        result = None
+                    if not isinstance(result, dict) or not isinstance(result.get(TABLE_PATH), list):
+                        result = await client.read_attribute(node_id, paths)
+                else:
+                    result = await client.read_attribute(node_id, paths)
             if not isinstance(result, dict) or not isinstance(result.get(TABLE_PATH), list):
                 raise TypeError("Missing neighbor table")
             node.neighbors = matter_neighbors(result[TABLE_PATH])
             if ROLE_PATH in result:
                 node.role = ROLES.get(result[ROLE_PATH], "unknown")
                 node.role_cached = False
+            if node.role in ("router", "leader") and isinstance(result.get(ROUTE_PATH), list):
+                node.routes = result[ROUTE_PATH]
             node.status = "ok"
         except TimeoutError:
             pass
@@ -96,10 +111,11 @@ class ThreadCoordinator(DataUpdateCoordinator[dict[str, Reading]]):
                 router.status = "stale"
         if not snapshot:
             return
-        address, rows, remotes = snapshot
+        address, rows, remotes, router_id = snapshot
         configured = {router.ext: router for router in routers}
         if address not in configured:
             return
+        configured[address].router_id = router_id
         matter_addresses = {node.ext for node in nodes}
         for table in [{"ext": address, "neighbors": rows}, *remotes]:
             if not (router := configured.get(table["ext"])):

@@ -45,7 +45,8 @@ class SnapshotTest(unittest.TestCase):
         self.assertIsNone(read_snapshot(str(self.path)))
         self.export()
         self.assertEqual(stat.S_IMODE(self.path.stat().st_mode), 0o600)
-        ext, peers, remotes = read_snapshot(str(self.path))
+        ext, peers, remotes, router_id = read_snapshot(str(self.path))
+        self.assertIsNone(router_id)
         self.assertEqual(remotes, [])
         self.assertEqual(ext, "0000000000000001")
         self.assertEqual(
@@ -70,7 +71,7 @@ class SnapshotTest(unittest.TestCase):
 
     def test_only_known_radio_peers(self):
         self.export(TABLE.replace("-78", "127"), RADIOS.replace("TREL", "unknown"))
-        _, peers, _ = read_snapshot(str(self.path))
+        _, peers, _, _ = read_snapshot(str(self.path))
         self.assertEqual(len(peers), 1)
         self.assertIsNone(peers[0]["avg"])
 
@@ -127,6 +128,8 @@ class SnapshotTest(unittest.TestCase):
         data = json.loads(self.path.read_bytes())
         row = data["neighbors"][0]
         for update in (
+            {"router_id": True},
+            {"router_id": 63},
             {"timestamp": int(time.time()) - 151},
             {"timestamp": int(time.time()) + 60},
             {"ext": "bad"},

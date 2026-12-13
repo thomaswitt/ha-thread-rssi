@@ -59,7 +59,9 @@ class MeshDiagTest(unittest.TestCase):
         return data
 
     def test_opt_in_only(self):
-        self.assertNotIn("remotes", self.poll(enabled=False))
+        data = self.poll(enabled=False)
+        self.assertNotIn("remotes", data)
+        self.assertNotIn("router_id", data)
         self.assertEqual(len(self.commands), 3)
 
     def test_tables_keep_error_rates_and_suppress_lan(self):
@@ -81,6 +83,8 @@ class MeshDiagTest(unittest.TestCase):
         self.assertEqual((child["avg"], child["error_rate"]), (-72, 4.29))
         self.assertEqual((unknown["avg"], unknown["error_rate"]), (None, None))
         self.assertTrue(local["trel"])
+        self.assertEqual(data["router_id"], 1)
+        self.assertNotIn("router_id", local)
         self.assertEqual((local["avg"], local["error_rate"]), (None, None))
         self.assertTrue(router["router"])
         self.assertEqual((router["avg"], router["error_rate"]), (-51, 0.0))
@@ -92,6 +96,33 @@ class MeshDiagTest(unittest.TestCase):
         self.assertEqual([row["ext"] for row in first["neighbors"]], [LOCAL])
         self.assertEqual(second["neighbors"], [])
 
+    def test_local_router_id_includes_zero_and_highest_valid_id(self):
+        for rloc, expected in (("0x0000", 0), ("0xf800", 62)):
+            with self.subTest(rloc=rloc):
+                data = self.poll("Done", ROUTERS.replace("0x0400", rloc), TABLE)
+                self.assertEqual(data["router_id"], expected)
+                self.assertEqual(len(self.commands), 6)
+
+    def test_no_router_id_for_missing_invalid_or_already_claimed_locator(self):
+        for rloc in ("0x0401", "0xfc00", "0x0800", "0x1000"):
+            with self.subTest(rloc=rloc):
+                data = self.poll("Done", ROUTERS.replace("0x0400", rloc), TABLE)
+                self.assertNotIn("router_id", data)
+        self.assertNotIn("router_id", self.poll("Done", "Done", TABLE))
+        self.assertNotIn(
+            "router_id", self.poll(CHILDREN.replace("0000000000000005", LOCAL), "Error 5", TABLE)
+        )
+
+    def test_router_id_requires_consensus_across_verified_reports(self):
+        radios = RADIOS.replace("15.4(255)]", "15.4(255), TREL(255)]")
+        other = ROUTERS.split("rloc16:0x1000")[0] + "Done"
+        for rloc, expected in (("0x0400", 1), ("0x1400", None)):
+            data = self.poll(
+                "Done", ROUTERS, "Done", other.replace("0x0400", rloc), TABLE, radios=radios
+            )
+            self.assertEqual(len(data["remotes"]), 2)
+            self.assertEqual(data.get("router_id"), expected)
+
     def test_skip_invalid_locators_and_mismatches(self):
         for rloc in ("0x0801", "0xfc00", "0x2000", "0x0800 x", "--help", "0x1000"):
             with self.subTest(rloc=rloc):
@@ -102,6 +133,7 @@ class MeshDiagTest(unittest.TestCase):
         for reply in (TABLE.replace(REMOTE, "0000000000000007"), "Error 7"):
             data = self.poll(CHILDREN, ROUTERS, reply)
             self.assertEqual(data["remotes"], [])
+            self.assertNotIn("router_id", data)
             self.assertEqual(len(data["neighbors"]), 3)
 
     def test_partial_and_failed_queries(self):
@@ -132,5 +164,5 @@ class MeshDiagTest(unittest.TestCase):
                 patch("time.monotonic", side_effect=[0, 0] + [21] * 4),
                 patch("subprocess.run", side_effect=subprocess.TimeoutExpired([], 4)) as run,
             ):
-                self.assertEqual(exporter["remote_tables"](LOCAL, targets, set()), [])
+                self.assertEqual(exporter["remote_tables"](LOCAL, targets, set()), ([], None))
                 self.assertEqual(run.call_args.args[0][-1], first)

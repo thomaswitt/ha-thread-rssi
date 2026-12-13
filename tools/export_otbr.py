@@ -67,15 +67,19 @@ def router_locators(rows: list[dict]) -> dict[str, str]:
     return result
 
 
-def mesh_table(lines: list[str], router: bool, target: str) -> list[dict]:
+def mesh_table(
+    lines: list[str], router: bool, target: str
+) -> tuple[list[dict], set[tuple[int, str]]]:
     """Parse one complete meshdiag reply. Error rates are optional, LQI is absent."""
     entries = []
+    ids = set()
     for line in lines:
         if header := ENTRY.fullmatch(line):
             rloc = int(header[1], 16)
             if router:
                 if rloc % 1024 or rloc == 0xFC00:
                     raise ValueError("Invalid router address")
+                ids.add((rloc >> 10, header[2].lower()))
             elif not 0 < rloc - int(target, 16) < 1024:
                 raise ValueError("Wrong parent in child table")
             entries.append(
@@ -101,13 +105,16 @@ def mesh_table(lines: list[str], router: bool, target: str) -> list[dict]:
             entries[-1]["error_rate"] = rate
     if any("avg" not in entry for entry in entries):
         raise ValueError("Missing meshdiag RSSI")
-    return entries
+    return entries, ids
 
 
-def remote_tables(local: str, targets: dict[str, str], trel: set[str]) -> list[dict]:
+def remote_tables(
+    local: str, targets: dict[str, str], trel: set[str]
+) -> tuple[list[dict], int | None]:
     """Use one bounded, sequential meshdiag session and revalidate locator ownership."""
     deadline = time.monotonic() + 20
     results = []
+    reports = {}
     # Three slow targets can exhaust the deadline. Rotate the first one per minute.
     ordered = list(targets.items())
     start = int(time.time() // 60) % len(ordered) if len(ordered) > 2 else 0
@@ -120,10 +127,11 @@ def remote_tables(local: str, targets: dict[str, str], trel: set[str]) -> list[d
                 break
             try:
                 lines = ot_ctl("meshdiag", command, rloc, timeout=min(remaining, 4))
-                table = mesh_table(lines, command == "routerneighbortable", rloc)
+                table, ids = mesh_table(lines, command == "routerneighbortable", rloc)
             except CLI_ERRORS:
                 continue
             completed += 1
+            reports.setdefault(ext, set()).update(ids)
             for row in table:
                 if row["ext"] == local:
                     row.update(trel=True, avg=None, error_rate=None)
@@ -134,12 +142,21 @@ def remote_tables(local: str, targets: dict[str, str], trel: set[str]) -> list[d
         if completed and len({row["ext"] for row in neighbors}) == len(neighbors):
             results.append({"ext": ext, "neighbors": neighbors, "partial": completed == 1})
     if not results:
-        return []
+        return [], None
     try:
         current = router_locators(local_table())
     except CLI_ERRORS:
-        return []
-    return [row for row in results if current.get(row["ext"]) == targets[row["ext"]]]
+        return [], None
+    remotes = [row for row in results if current.get(row["ext"]) == targets[row["ext"]]]
+
+    # Only trust reporters whose locator still matches. Router IDs can be reassigned.
+    claims = {(int(rloc, 16) >> 10, ext) for ext, rloc in current.items() if ext != local}
+    for remote in remotes:
+        claims.update(reports[remote["ext"]])
+    candidates = {rid for rid, ext in claims if ext == local}
+    if len(candidates) != 1 or any(rid in candidates and ext != local for rid, ext in claims):
+        return remotes, None
+    return remotes, candidates.pop()
 
 
 def collect(meshdiag: bool = False) -> dict:
@@ -187,7 +204,9 @@ def collect(meshdiag: bool = False) -> dict:
             if ext != address and radios.get(ext) == (rloc, True)
         }
         trel_peers = {ext for ext, (_, trel) in radios.items() if trel}
-        data["remotes"] = remote_tables(address, targets, trel_peers)
+        data["remotes"], router_id = remote_tables(address, targets, trel_peers)
+        if router_id is not None:
+            data["router_id"] = router_id
     return data
 
 

@@ -26,10 +26,10 @@
     return { peer, peer_role, quality, rssi, reverse_rssi, lqi, error_rate };
   }
   node("desk", "Desk lamp", "router", [
-    link("Gallery hub", "border_router", "good", -48, -54, 3, 0),
+    { ...link("Gallery hub", "border_router", "good", -48, -54, 3, 0), next_hop_for: ["Studio hub"] },
     link("Hall switch", "router", "poor", -89, -86, 1, 16),
   ]);
-  node("blinds", "Window shades", "sleepy", [link("Desk lamp", "router", "fair", -70, -82, 3, 7)]);
+  node("blinds", "Window shades", "sleepy", [{ ...link("Desk lamp", "router", "fair", -70, -82, 3, 7), parent: true }]);
   node("gallery", "Gallery hub", "border_router", [
     link("Desk lamp", "router", "good", -54, -48, 3),
     link("Studio hub", "border_router", "trel"),
@@ -55,6 +55,9 @@
         link("Hall switch", "router", "fair", -79-i, -66-i, 2, i+7),
       ]);
     }
+  }
+  if (mode === "routes") {
+    states["sensor.desk"].attributes.links.push(link("Side hub", "border_router", "fair", -79, -76, 2, 4));
   }
   if (mode === "edge") {
     node("partial", "Side hub", "border_router", [link("Studio hub", "border_router", "trel")], "partial");
@@ -90,6 +93,9 @@
     const count = () => root.querySelectorAll("tr.reading").length;
     const first = find(".device");
     check(count() === 9 && root.textContent.includes("0%"), "Rows and zero error rate");
+    check(root.querySelectorAll(".device").length === 7 && find(".source").rowSpan === 2, "One source label per device");
+    check(root.querySelectorAll(".peer .signal").length === 7 && find(".peer .trel"), "One quality indicator per neighbour");
+    check(root.querySelectorAll(".parent").length === 1 && find(".route").title.includes("routing table"), "Parent and routing hints");
     card.hass = { language:"en", states: { ...states, unrelated: { attributes:{} } } };
     check(first === find(".device"), "Unrelated updates do not rebuild the table");
     first.click();
@@ -98,13 +104,19 @@
     check(count() === 4 && root.textContent.includes("LAN · TREL"), "Both directions and TREL");
     find("[data-filter=issues]").click();
     check(count() === 5 && root.textContent.includes("Timeout"), "Issue filter");
+    check(find(".source").rowSpan === 1 && !find(".route"), "Only affected neighbours in Issues");
     find("[data-filter=all]").click();
     find("select").value = "weakest";
     find("select").dispatchEvent(new Event("change"));
-    check(find(".reading").querySelector(".poor"), "Sorting");
+    check(find(".reading").querySelector(".poor") && find(".source").rowSpan === 2 &&
+      find("tbody tr + tr .good"), "Weakest group then weakest neighbour");
+    find("select").value = "highest";
+    find("select").dispatchEvent(new Event("change"));
+    check(find("tbody").rows.length === 2 && find("tbody .value:last-child").textContent.includes("16%"),
+      "Group by highest error rate and keep both links together");
     find("input").value = "Gallery";
     find("input").dispatchEvent(new Event("input"));
-    check(count() === 3, "Search neighbours");
+    check(count() === 3 && root.querySelectorAll(".device").length === 2, "Search keeps matching links in groups");
     card.setConfig({title:"Changed title",filter:"sleepy"});
     check(find("h2").textContent === "Changed title" && find("[data-filter=sleepy]"), "Reconfigure title and tabs");
     card.setConfig({filter:"coordinators"});
@@ -121,9 +133,20 @@
     card.setConfig({language:"en", aliases});
     check(root.textContent.includes("Music bridge") && root.textContent.includes("Contact") &&
       root.textContent.includes("Border routers") && !root.textContent.includes("Studio hub"), "Router and device aliases");
+    check(find(".route").textContent === "Likely hop to Music bridge", "Alias route destinations");
+    find("input").value = "Music bridge";
+    find("input").dispatchEvent(new Event("input"));
+    check(count() === 3 && find(".route"), "Search by aliased route destination");
+    find("input").value = "";
+    find("input").dispatchEvent(new Event("input"));
+    const duplicate = { ...states["sensor.desk"], entity_id:"sensor.other" };
+    card.hass = { states: { "sensor.desk":states["sensor.desk"], "sensor.other":duplicate } };
+    check(count() === 4 && root.querySelectorAll(".device").length === 2, "Do not group unrelated devices by name");
+    find("tbody + tbody .peer").click();
+    check(document.body.dataset.lastEntity === "sensor.other", "Neighbour clicks open the right device");
     const noReports = { ...states["sensor.studio"].attributes, weakest_rssi:null, weakest_peer:null, radio_neighbors:0, trel_count:0 };
     card.hass = { states: { "sensor.studio": {...states["sensor.studio"], attributes:noReports} } };
-    check(find(".status").textContent === "No reports", "Router with no reports");
+    check(find(".status").textContent.includes("No reports"), "Router with no reports");
     card.hass = { states: { ...states, "sensor.studio": {...states["sensor.studio"], state:"source_down"} } };
     check(find(".status.unavailable"), "Router outage is visible despite peer reports");
     node("example", "<img src=x>", "sleepy", [], "not_polled");
@@ -147,7 +170,7 @@
     card.setConfig({ filter:"coordinators" });
     check(!root.textContent.includes("Peer reports") && root.textContent.includes("-74 dBm"), "Measured child-only router");
     card.setConfig({});
-    check(find(".status").textContent === "Child links", "Measured child-only row");
+    check(find(".status").textContent.includes("Child links"), "Measured child-only row");
     const reports = {};
     for (const status of ["offline", "not_polled", "timeout", "error"]) {
       node(status, "Remote " + status, "sleepy", [link("Gallery hub", "border_router", "good", null, -55, null, null)], status);

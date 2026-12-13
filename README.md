@@ -35,7 +35,9 @@ aliases:
   "Bureau": Office
 ```
 
-The compact table keeps roles next to device names and stacks readings on small screens. Both `language` and `aliases` are optional. Set `language` to `en` or `de` to override the Home Assistant language for this card. Aliases match the exact device and neighbor names shown on the card. They only change the labels on this card, leaving entity IDs, device names and history intact.
+Each device appears once, with a signal indicator and readings for each neighbor. Sorting by signal or error rate moves the device with the worst matching link to the top. Filtering keeps only matching neighbors. On small screens the device name sits above its links.
+
+Both `language` and `aliases` are optional. Set `language` to `en` or `de` to override the Home Assistant language for this card. Aliases match the exact device and neighbor names shown on the card. They only change the labels on this card, leaving entity IDs, device names and history intact.
 
 | `filter` | What you see |
 | --- | --- |
@@ -78,6 +80,16 @@ entities:
 - **LQI** is the device's inbound link quality (0–3). **Errors** is the frame error percentage reported by the device. Missing readings stay unknown. Zero is a valid measurement.
 - **TREL** carries traffic over the LAN. Its frames can distort OpenThread's RSSI averages. Known TREL links show LAN with radio measurements suppressed.
 - **Observed neighbors** count unique peers per border router, including reports by other devices. The weakest signal uses all measured directions. The link count for the table counts directed rows, so two routers may show each other twice.
+
+## Which neighbor carries traffic?
+
+**Parent** marks a sleepy or other end device's parent when the router lists it as a child. A parent can still report a signal when the child misses a poll. If two routers claim a child and the child gives no answer, the card leaves the parent unresolved.
+
+**Likely hop to** lists destinations for which the indicated neighbor appears to be the first hop on an indirect route. For example, “Gallery hub · Likely hop to Studio hub” means the source would probably forward traffic for Studio hub to Gallery hub. Other destinations may take different paths.
+
+For routers and leaders, the integration requests the optional Matter route table (`0/53/8`). The [reported next hop](https://github.com/openthread/openthread/blob/c6208dc00a098ebed300d79c96dee77f9a31c248/include/openthread/netdiag.h#L173-L200) can be an unused alternate. The estimate follows [OpenThread's cost comparison](https://github.com/openthread/openthread/blob/c6208dc00a098ebed300d79c96dee77f9a31c248/src/core/thread/router_table.cpp#L501-L520), adding first-link cost to the advertised remaining cost. An indirect path must cost less than the direct link. Actual packet paths can vary. Missing or incomplete tables may leave a neighbor without a hint. `Router N` identifies an unnamed destination by its current Thread router ID.
+
+For automations, the **Thread link quality** sensor exposes `parent` and `next_hop_for` as attributes. The **Thread status** sensor includes them in each entry of `links`.
 
 ## Coverage and behavior
 

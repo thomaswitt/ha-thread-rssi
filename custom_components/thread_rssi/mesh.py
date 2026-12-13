@@ -7,6 +7,7 @@ from typing import Any
 ROLES = {1: "detached", 2: "sleepy", 3: "end_device", 4: "reed", 5: "router", 6: "leader"}
 ROLE_PATH = "0/53/1"
 TABLE_PATH = "0/53/7"
+ROUTE_PATH = "0/53/8"
 
 
 def thread_address(attributes: dict) -> str | None:
@@ -75,6 +76,8 @@ class Node:
     neighbors: list[Neighbor] = field(default_factory=list)
     role_cached: bool = False
     device_id: str | None = None
+    routes: list[dict] = field(default_factory=list)
+    router_id: int | None = None
 
 
 @dataclass(frozen=True)
@@ -89,6 +92,8 @@ class Link:
     lqi: int | None
     error_rate: float | None
     quality: str
+    parent: bool = False
+    next_hop_for: tuple[str, ...] = ()
 
     def attributes(self) -> dict:
         """Expose display data without internal entity keys or fabric IDs."""
@@ -134,6 +139,7 @@ def build_mesh(nodes: list[Node]) -> dict[str, Reading]:
     result = {}
     for node in nodes:
         links = []
+        hops = _next_hops(node, by_ext) if node.routes else {}
         for n in node.neighbors:
             if n.child:
                 continue
@@ -151,6 +157,14 @@ def build_mesh(nodes: list[Node]) -> dict[str, Reading]:
                     None if lan else n.lqi,
                     None if lan else n.error_rate,
                     "trel" if lan else quality(n.rssi, reverse),
+                    parent=bool(
+                        not lan
+                        and node.role in ("sleepy", "end_device", "reed")
+                        and len(node.neighbors) == 1
+                        and other
+                        and other.child
+                    ),
+                    next_hop_for=() if lan else tuple(hops.get(n.ext, [])),
                 )
             )
         # A parent can still hear a sleepy device that missed the live read.
@@ -170,6 +184,7 @@ def build_mesh(nodes: list[Node]) -> dict[str, Reading]:
                             None,
                             None,
                             quality(None, child.rssi),
+                            parent=True,
                         )
                     )
         links.sort(
@@ -183,6 +198,64 @@ def build_mesh(nodes: list[Node]) -> dict[str, Reading]:
     for reading in result.values():
         if reading.node.role == "border_router":
             reading.summary = _router_summary(reading.node, by_ext, heard)
+    return result
+
+
+def _link_cost(row: dict) -> int | None:
+    if row.get("9") is False:
+        return 16
+    incoming, outgoing = (_integer(row.get(k), 0, 3) for k in ("5", "6"))
+    if row.get("9") is not True or incoming is None or outgoing is None:
+        return None
+    return (16, 4, 2, 1)[min(incoming, outgoing)]
+
+
+def _next_hops(node: Node, by_ext: dict[str, Node]) -> dict[str, list[str]]:
+    """Estimate indirect routes using OpenThread's strict lower-cost comparison."""
+    routes = {}
+    for row in node.routes:
+        if not isinstance(row, dict) or row.get("8") is not True:
+            continue
+        target = _integer(row.get("2"), 0, 62)
+        if target is None or _integer(row.get("1"), 0, 0xFFFF) != target << 10:
+            continue
+        if target in routes:
+            return {}
+        routes[target] = row
+
+    neighbors = {n.ext for n in node.neighbors if not n.child and not n.trel}
+    result: dict[str, list[str]] = {}
+    for target, row in routes.items():
+        hop_id = _integer(row.get("3"), 0, 62)
+        cost = _integer(row.get("4"), 1, 15)
+        direct = _link_cost(row)
+        if hop_id == target or hop_id not in routes or cost is None or direct is None:
+            continue
+        hop = routes[hop_id]
+        # NextHop can be an unused alternate. PathCost excludes the first link.
+        first = _link_cost(hop)
+        if first is None or cost + first >= direct:
+            continue
+        address = _integer(hop.get("0"), 1, (1 << 64) - 1)
+        destination = _integer(row.get("0"), 0, (1 << 64) - 1)
+        if address is None or destination is None:
+            continue
+        via, ext = f"{address:016x}", f"{destination:016x}"
+        if via not in neighbors or via == ext or node.ext in (via, ext):
+            continue
+        peer = by_ext.get(ext) if destination else None
+        if not destination and row["9"] is False:
+            # An indirect destination may have a zero extended address. Resolve
+            # its short ID only when this hop and the exporter share a LAN link.
+            peer = next(
+                (
+                    r
+                    for r in by_ext.values()
+                    if r.router_id == target and any(n.ext == via and n.trel for n in r.neighbors)
+                ),
+                None,
+            )
+        result.setdefault(via, []).append(peer.name if peer else f"Router {target}")
     return result
 
 
