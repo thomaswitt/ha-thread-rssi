@@ -35,7 +35,9 @@ aliases:
   "Bureau": Office
 ```
 
-Each device appears once, with a signal indicator and readings for each neighbor. Sorting by signal or error rate moves the device with the worst matching link to the top. Filtering keeps only matching neighbors. On small screens the device name sits above its links.
+Each device appears once, aligned with its first neighbor. The role sits next to the device name. Hover over a neighbor to check its role. Screen readers announce it with the name. The signal legend stays visible below the table.
+
+Sorting by signal or error rate moves the device with the worst matching link to the top. Filtering keeps only matching neighbors. On small screens the device name sits above its links.
 
 Both `language` and `aliases` are optional. Set `language` to `en` or `de` to override the Home Assistant language for this card. Aliases match the exact device and neighbor names shown on the card. They only change the labels on this card, leaving entity IDs, device names and history intact.
 

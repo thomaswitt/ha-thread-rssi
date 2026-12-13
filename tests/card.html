@@ -96,6 +96,12 @@
     check(root.querySelectorAll(".device").length === 7 && find(".source").rowSpan === 2, "One source label per device");
     check(root.querySelectorAll(".peer .signal").length === 7 && find(".peer .trel"), "One quality indicator per neighbour");
     check(root.querySelectorAll(".parent").length === 1 && find(".route").title.includes("routing table"), "Parent and routing hints");
+    check(!find("details, summary") && root.querySelectorAll("footer .range .signal").length === 3 &&
+      find("footer").textContent.includes("at device / at neighbour"), "Permanent legend and paired thresholds");
+    check(find(".peer-name").title === "Border router" && find(".peer-name .sr-only").textContent.includes("Border router") &&
+      getComputedStyle(find(".sr-only")).position === "absolute", "Neighbour role accessible without repeated labels");
+    check(getComputedStyle(find("th.source")).verticalAlign === "top" &&
+      getComputedStyle(find("td.value")).verticalAlign === "top", "Grouped cells align at the top");
     card.hass = { language:"en", states: { ...states, unrelated: { attributes:{} } } };
     check(first === find(".device"), "Unrelated updates do not rebuild the table");
     first.click();
@@ -153,6 +159,7 @@
     card.setConfig({title:"<img src=y>"});
     card.hass = { language:"de", states };
     check(!find("img") && root.textContent.includes("Nicht abgefragt"), "Escaping and German");
+    check(find("footer").textContent.includes("Kein Wert"), "Localised legend");
     card.setConfig({entity:"sensor.desk"});
     check(count() === 2, "Single device");
     card.hass = { language:"en", states: { "sensor.desk": { ...states["sensor.desk"], state:"unavailable" } } };

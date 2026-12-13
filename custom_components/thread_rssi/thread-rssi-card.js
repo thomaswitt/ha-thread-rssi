@@ -18,7 +18,7 @@
     routeHint: "Estimated from the routing table. Actual packet paths can vary.",
     radio: "Radio neighbours", noRouters: "No border routers found",
     observed: "Weakest measured signal, including reports from neighbours. Some links are measured in only one direction.",
-    help: "The weaker direction sets the colour. A dash means no value. TREL uses the LAN.",
+    help: "Weaker direction sets the colour", noValue: "No value",
   };
   const de = {
     all: "Alle", border_routers: "Border Router", issues: "Probleme", routers: "Router",
@@ -35,7 +35,7 @@
     routeHint: "Aus der Routingtabelle abgeleitet. Einzelne Pakete können andere Wege nehmen.",
     radio: "Funknachbarn", noRouters: "Keine Border Router gefunden",
     observed: "Schwächstes gemessenes Signal einschließlich der Meldungen von Nachbarn. Einige Verbindungen sind nur einseitig messbar.",
-    help: "Die schwächere Richtung bestimmt die Farbe. Ein Strich bedeutet, dass der Wert fehlt. TREL nutzt das LAN.",
+    help: "Die schwächere Richtung bestimmt die Farbe", noValue: "Kein Wert",
   };
 
   function el(tag, className, ...children) {
@@ -234,9 +234,10 @@
       sort.onchange = () => { this.sort = sort.value; this.renderRows(); };
       const headings = [t.device, t.peer, "RSSI · dBm", "LQI", t.errorRate];
       this.table = el("table", "", el("thead", "", el("tr", "", ...headings.map(v => el("th", "", v)))));
-      const legend = el("details", "", el("summary", "", t.direction),
-        el("div", "scale", indicator("good", t.good), "≥ −75", indicator("fair", t.fair), "−85…−76", indicator("poor", t.poor), "< −85"),
-        t.help);
+      const range = (quality, limits) => el("span", "range", indicator(quality, t[quality]), limits);
+      const legend = el("footer", "legend", el("span", "", t.direction),
+        el("span", "scale", range("good", "≥ −75"), range("fair", "−85…−76"), range("poor", "< −85")),
+        el("span", "", t.help), el("span", "missing", "– " + t.noValue));
       const controls = el("div", "tools", this.tabs, el("div", "fields", search, sort));
       this.mount(el("div", "toolbar", heading, controls), this.table, legend);
     }
@@ -299,8 +300,12 @@
         row.append(status);
         return row;
       }
-      const peer = el("div", "", r.peer);
-      if (r.peer_role && r.peer_role !== "unknown") peer.append(el("small", "", t[r.peer_role] || r.peer_role));
+      const name = el("span", "peer-name", r.peer);
+      if (r.peer_role && r.peer_role !== "unknown") {
+        name.title = t[r.peer_role] || r.peer_role;
+        name.append(el("span", "sr-only", " (" + name.title + ")"));
+      }
+      const peer = el("div", "", name);
       if (r.parent === true) peer.append(el("small", "parent", t.parent));
       if (Array.isArray(r.next_hop_for) && r.next_hop_for.length) {
         const destinations = r.next_hop_for.map(name => this.alias(name)).join(", ");
@@ -329,12 +334,13 @@
       --accent:var(--primary-color,#007899); --wash:color-mix(in srgb,currentColor 5%,transparent); }
     * { box-sizing:border-box; }
     button, input, select { font:inherit; color:inherit; background:none; border:none; padding:0; min-width:0; }
-    button, summary, select, .reading { cursor:pointer; }
-    button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible { outline:2px solid var(--accent); }
+    button, select, .reading { cursor:pointer; }
+    button:focus-visible, input:focus-visible, select:focus-visible { outline:2px solid var(--accent); }
+    .sr-only { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
     header, .tools, .tabs, .fields, .label, .scale { display:flex; align-items:center; gap:10px; }
     header, .tools { justify-content:space-between; flex-wrap:wrap; padding:12px 16px 0; }
     h2 { line-height:1.25; font-size:18px; font-weight:550; letter-spacing:-.4px; margin:0; overflow-wrap:anywhere; }
-    .counts, small, th, details { color:var(--muted); font-size:12px; font-weight:400; }
+    .counts, small, th, .legend { color:var(--muted); font-size:12px; font-weight:400; }
     .tools { padding:8px 16px 10px; font-size:13px; }
     .tabs { gap:4px; flex-wrap:wrap; }
     .tabs button { border-radius:20px; padding:6px 11px; }
@@ -353,6 +359,9 @@
     }
     table { line-height:19px; border-collapse:collapse; width:100%; table-layout:fixed; text-align:left; }
     th, td { padding:5px 8px; overflow-wrap:anywhere; }
+    tbody :is(th,td) { vertical-align:top; }
+    .label { align-items:flex-start; }
+    .label .signal { margin-top:1.5px; }
     thead, tbody { border-block:1px solid var(--line); }
     tbody tr + tr td { border-top:1px solid color-mix(in srgb,var(--line) 45%,transparent); }
     thead { background:var(--wash); }
@@ -368,9 +377,11 @@
     .device { text-align:left; overflow-wrap:anywhere; font-weight:550; }
     small { display:block; margin-top:2px; }
     .source small, .peer small { display:inline-block; margin:0 0 0 8px; font-size:11.5px; line-height:15px; }
-    .peer .parent { background:color-mix(in srgb,var(--accent) 10%,transparent);
-      color:color-mix(in srgb,var(--accent) 65%,currentColor); border-radius:5px; padding:1px 5px; font-weight:550; }
-    .peer .route { display:block; margin:1px 0 0; cursor:help; }
+    .peer .parent::before { content:"·"; margin-right:6px; }
+    .peer .route { cursor:help; }
+    @container (max-width:879px) {
+      .peer .route { display:block; margin:1px 0 0; }
+    }
     .value small { display:none; }
     .status, .lan, .message { color:var(--muted); }
     .message { padding:22px; text-align:center; }
@@ -383,8 +394,10 @@
     .good { color:var(--success-color,#16805a); }
     .fair { color:var(--warning-color,#ba7207); }
     .poor, .timeout, .error, .stale, .partial, .source .warning { color:color-mix(in srgb,var(--error-color,#c63632) 76%,currentColor); }
-    details { padding:8px 16px; line-height:1.55; }
-    .scale { margin:10px 0; flex-wrap:wrap; }
+    .legend { display:flex; flex-wrap:wrap; align-items:center; gap:5px 20px; padding:10px 18px; line-height:1.4; }
+    .legend .scale { gap:6px 14px; flex-wrap:wrap; }
+    .range, .missing { display:inline-flex; align-items:center; gap:5px; white-space:nowrap; font-variant-numeric:tabular-nums; }
+    .range .signal { transform:scale(.8); }
     .observed { color:var(--muted); font-size:12px; margin:4px 16px 10px; }
     .coordinator { width:100%; text-align:left; display:grid; grid-template-columns:3fr 2fr; align-items:center;
       padding:9px 16px; gap:10px; border-top:1px solid var(--line); overflow-wrap:anywhere; }
@@ -396,6 +409,8 @@
     @container (max-width:620px) {
       header, .tools { padding-left:12px; padding-right:12px; gap:5px; }
       .label { gap:6px; }
+      .label .signal { margin-top:.5px; }
+      .legend { padding:9px 12px; gap:5px 12px; font-size:11.5px; }
       .source small, .peer small { margin-left:6px; }
       .peer .route { margin-left:0; }
       .observed { margin-inline:12px; }
