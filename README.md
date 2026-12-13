@@ -26,15 +26,13 @@ In **Settings → Marketplace**, use **Add from link** with `https://github.com/
 
 Paste the [example dashboard](examples/dashboard.yaml) into the raw configuration editor of a **new** dashboard. It discovers your sensors automatically. For a single card, use the manual card editor.
 
-Upgrading the integration leaves your saved dashboards intact. For the three-view layout, keep your existing aliases, use the **Issues** toggle in **Devices** and replace the old router cards with the [grouped router card](#compare-border-routers). The separate Issues view is optional.
+Upgrading the integration leaves your saved dashboards intact. The example has four views. To add [Mesh](#explore-the-mesh) to an existing dashboard, copy the last view and keep your own aliases and device types.
 
 ```yaml
 type: custom:thread-rssi-card
 title: Thread network
 filter: all
 language: en
-aliases:
-  "Bureau": Office
 ```
 
 The **Devices** view groups neighbors by device. Each device name aligns with its first neighbor. Hover over a neighbor to check its role. Screen readers announce it with the name. The signal legend sits above the table.
@@ -45,7 +43,7 @@ The **Issues** button counts devices with at least one issue in the current sear
 
 **Name**, **Weakest first** and **Most errors** keep border routers first and repeaters second. The selected sort applies within those two groups and across all remaining devices. Diagnostic sorts rank each device by its worst matching link. Type and Name list radio neighbors alphabetically, then LAN links.
 
-The card recognizes border routers by Thread role. It can identify blinds and smoke detectors through cover and smoke entities on the same Home Assistant device. A Thread router may be a plug or a light. To mark dedicated repeaters and override inferred types, add the same optional mapping to your Devices and Readings cards. Use the Thread status entity ID or original device name before aliases. Unrecognized devices appear under **Other devices**.
+The card recognizes border routers by Thread role. It can identify blinds and smoke detectors through cover and smoke entities on the same Home Assistant device. A Thread router may be a plug or a light. To mark dedicated repeaters and override inferred types, add the same optional mapping to your Devices, Readings and Mesh cards. Use the Thread status entity ID or original device name before aliases. Unrecognized devices appear under **Other devices**.
 
 ```yaml
 device_types:
@@ -55,7 +53,7 @@ device_types:
   "Desk lamp": other
 ```
 
-Both `language` and `aliases` are optional. Set `language` to `en` or `de` to override the Home Assistant language for this card. Aliases match the exact device and neighbor names shown on the card. They only change the labels on this card, leaving entity IDs, device names and history intact.
+The card keeps your Home Assistant device names in every language. To override the interface language, set `language` to `en` or `de`. An optional `aliases` mapping replaces exact names on this card only. Mesh details also show the original name. If two devices share a label, the card adds a number to distinguish them across views. A route hint with insufficient information to distinguish them is marked **ambiguous**.
 
 | `filter` | What you see |
 | --- | --- |
@@ -89,6 +87,22 @@ mode: readings
 Use this mode without `entity` or `filter`. Existing `language` and `aliases` settings still work. With a fixed dashboard from an earlier release, replace the example cards on the Readings tab with the card above.
 
 The graph uses the built-in [history graph](https://www.home-assistant.io/dashboards/history-graph/). End-device history follows the device when it changes parents. Routers have separate histories for each peer. If only the neighbour reports a link, its LQI and errors are labelled accordingly. Offline devices and LAN links have no current radio graph.
+
+### Explore the mesh
+
+```yaml
+type: custom:thread-rssi-card
+mode: mesh
+```
+
+Use a full-width card without `entity` or `filter`. Mesh uses the same local sensor reports as Devices. Each pair gets one line even when both devices report the link, so its counts can differ from the table. Distance on screen has no physical meaning.
+
+- **Radio.** Each end of a line is colored by the signal received there. Grey dashes mean that reading is missing. On a child branch, the end touching the child shows what the child hears. A blue double line connects routers over your local network.
+- **Parents.** A hollow marker means the device reported a single neighbor and its parent is unconfirmed. A router may still hear a child that timed out. An unassigned device can retain its place after losing its link. Select it to see any remaining neighbors.
+- **Details.** Select a device, then a neighbor, or select a line directly. LQI and errors belong to the device on that row. **Switch endpoint** changes perspective. A likely first hop is an estimate from the selected device. **View signal history** opens the built-in 24-hour chart on demand where signal sensors exist. Press Escape to close details.
+- **Open device.** Administrators can open the linked Home Assistant device, even when it is offline. If you lack access or the status sensor has no device, use **Open status sensor**. A neighbor known only from another device's report may have neither action.
+- **Issues** dims healthy links. Weak signals and conflicting measurements count at both ends. A missed or incomplete poll counts only against the device that failed to respond fully.
+- **Small screens.** Tap the child count to expand a group. In dense layouts, select a router to focus its arcs. All reported links remain available in the neighbor list.
 
 ### Pin a sensor
 
@@ -127,13 +141,13 @@ entities:
 
 ## Which neighbor carries traffic?
 
-**Parent** marks a sleepy or other end device's parent when the router lists it as a child. A parent can still report a signal when the child misses a poll. If two routers claim a child and the child gives no answer, the card leaves the parent unresolved.
+**Parent** marks the one router that currently lists the end device as a child and matches its radio link. That router takes priority even when another neighbor has a stronger signal. A parent can still report a signal when the child misses a poll. If two routers claim the same child, the card leaves the parent unresolved.
 
 **Likely hop to** lists destinations for which the indicated neighbor appears to be the first hop on an indirect route. For example, “Gallery hub · Likely hop to Studio hub” means the source would probably forward traffic for Studio hub to Gallery hub. Other destinations may take different paths.
 
 For routers and leaders, the integration requests the optional Matter route table (`0/53/8`). The [reported next hop](https://github.com/openthread/openthread/blob/c6208dc00a098ebed300d79c96dee77f9a31c248/include/openthread/netdiag.h#L173-L200) can be an unused alternate. The estimate follows [OpenThread's cost comparison](https://github.com/openthread/openthread/blob/c6208dc00a098ebed300d79c96dee77f9a31c248/src/core/thread/router_table.cpp#L501-L520), adding first-link cost to the advertised remaining cost. An indirect path must cost less than the direct link. Actual packet paths can vary. Missing or incomplete tables may leave a neighbor without a hint. `Router N` identifies an unnamed destination by its current Thread router ID.
 
-For automations, the **Thread link quality** sensor exposes `parent` and `next_hop_for` as attributes. The **Thread status** sensor includes them in each entry of `links`.
+For automations, the **Thread link quality** sensor exposes `parent` and `next_hop_for`. Each destination in `next_hop_for` has a matching entry in `next_hop_ids` with its `thread_rssi_id` or `null` if unresolved. The **Thread status** sensor includes the same information in `links` and omits empty identifier lists. Border routers also report `weakest_peer_id` alongside `weakest_peer`.
 
 ## Coverage and behavior
 
@@ -155,4 +169,4 @@ docker run --rm --network none -v "$PWD:/repo:ro" --entrypoint python \
   ghcr.io/home-assistant/home-assistant:2026.12.2 /repo/tests/ha_smoke.py
 ```
 
-Open `tests/card.html` in a browser to preview the card. Append `?test` for interaction tests, or `?theme=dark&lang=de&filter=coordinators` to preview a localized dashboard. All fixtures and the screenshot use synthetic data.
+Open `tests/card.html` in a browser to preview the card. Append `?mode=mesh` for the mesh fixture, `?test` for interaction tests, or `?theme=dark&lang=de&filter=coordinators` to preview a localized dashboard. All fixtures and the screenshot use synthetic data.

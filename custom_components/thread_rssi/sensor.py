@@ -1,7 +1,5 @@
 """Stable node sensors and directed router links for Thread diagnostics."""
 
-from hashlib import sha256
-
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorStateClass
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import PERCENTAGE, SIGNAL_STRENGTH_DECIBELS_MILLIWATT
@@ -12,7 +10,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
 from .coordinator import ThreadCoordinator
-from .mesh import Link, Reading
+from .mesh import Link, Reading, node_id
 
 PARALLEL_UPDATES = 0
 METRICS = ("rssi", "reverse_rssi", "lqi", "error_rate", "quality")
@@ -60,7 +58,8 @@ def _sensors(reading: Reading):
     yield "status", None
     yield "role", None
     for metric in reading.summary:
-        yield metric, None
+        if metric != "weakest_peer_id":
+            yield metric, None
     # A roaming end device keeps its history as it changes parent. For routers
     # a measurement belongs to a particular peer, never to its position in a list.
     if reading.node.role not in ("router", "leader", "border_router"):
@@ -94,16 +93,13 @@ class LinkCount(CoordinatorEntity[ThreadCoordinator], SensorEntity):
         return sum(len(reading.links) for reading in self.coordinator.data.values())
 
 
-def _node_id(key: str) -> str:
-    """Match nodes and peers across renames without exposing the fabric ID."""
-    return sha256(key.encode()).hexdigest()[:32]
-
-
 class ThreadSensor(CoordinatorEntity[ThreadCoordinator], SensorEntity):
     """A node diagnostic, a current parent metric, or one directed router metric."""
 
     _attr_has_entity_name = True
-    _unrecorded_attributes = frozenset({"links", "thread_rssi_id", "metric", "peer", "peer_id"})
+    _unrecorded_attributes = frozenset(
+        {"links", "thread_rssi_id", "metric", "peer", "peer_id", "weakest_peer_id", "next_hop_ids"}
+    )
 
     def __init__(
         self,
@@ -117,7 +113,7 @@ class ThreadSensor(CoordinatorEntity[ThreadCoordinator], SensorEntity):
         self._key = node.key
         self._peer = peer
         self._metric = metric
-        self._thread_rssi_id = _node_id(node.key)
+        self._thread_rssi_id = node_id(node.key)
         self._attr_unique_id = f"{node.key}_{peer or 'current'}_{metric}"
         self._attr_translation_key = f"link_{metric}" if peer else metric
         if peer:
@@ -189,11 +185,15 @@ class ThreadSensor(CoordinatorEntity[ThreadCoordinator], SensorEntity):
             }
             if self._peer and (link := reading.links.get(self._peer)):
                 attributes["peer"] = link.peer
-                attributes["peer_id"] = _node_id(self._peer)
+                attributes["peer_id"] = node_id(self._peer)
             return attributes
         if self._metric == "quality" and self.coordinator.last_update_success:
             if link := self._link(reading):
-                return {"parent": link.parent, "next_hop_for": list(link.next_hop_for)}
+                return {
+                    "parent": link.parent,
+                    "next_hop_for": list(link.next_hop_for),
+                    "next_hop_ids": list(link.next_hop_ids),
+                }
         if self._metric != "status":
             return None
         if not self.coordinator.last_update_success:
@@ -214,7 +214,7 @@ class ThreadSensor(CoordinatorEntity[ThreadCoordinator], SensorEntity):
             "role_cached": reading.node.role_cached,
             "status": reading.status,
             "links": [
-                link.attributes() | {"peer_id": _node_id(link.key)}
+                link.attributes() | {"peer_id": node_id(link.key)}
                 for link in reading.links.values()
             ],
             **reading.summary,

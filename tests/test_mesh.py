@@ -60,6 +60,58 @@ class MeshTest(unittest.TestCase):
         self.assertFalse(readings["a"].links["b"].parent)
         self.assertEqual(readings["b"].status, "timeout")
 
+    def test_parent_is_the_unique_claiming_router_even_with_a_stronger_neighbor(self):
+        for role in ("sleepy", "end_device", "reed"):
+            with self.subTest(role=role):
+                leaf = Node(
+                    "a",
+                    "Shade",
+                    "01",
+                    role,
+                    "ok",
+                    [
+                        Neighbor("03", -40, 3),
+                        Neighbor("02", -75, 2),
+                    ],
+                )
+                hub = Node(
+                    "b",
+                    "Hub",
+                    "02",
+                    "border_router",
+                    "partial",
+                    [
+                        Neighbor("01", -80, 2, child=True),
+                    ],
+                )
+                other = Node("c", "Plug", "03", "router", "ok")
+                links = build_mesh([leaf, other, hub])["a"].links
+                self.assertEqual(list(links), ["b", "c"])
+                self.assertTrue(links["b"].parent)
+                self.assertEqual(links["b"].reverse_rssi, -80)
+                self.assertFalse(links["c"].parent)
+
+    def test_parent_requires_matching_and_unambiguous_radio_evidence(self):
+        leaf = Node("a", "Shade", "01", "end_device", "ok", [Neighbor("02", -59, 3)])
+        child = Neighbor("01", -70, 2, child=True)
+        hub = Node("b", "Hub", "02", "leader", "ok", [child])
+        other = Node("c", "Plug", "03", "router", "ok", [child])
+        self.assertTrue(build_mesh([leaf, hub])["a"].links["b"].parent)
+        # A previous parent may still list the child even after it has moved.
+        self.assertFalse(build_mesh([leaf, hub, other])["a"].links["b"].parent)
+        links = build_mesh([leaf, other])["a"].links
+        self.assertEqual(list(links), ["02"])
+        self.assertFalse(links["02"].parent)
+        for address in ("01", "02"):
+            duplicate = Node("d", "Duplicate", address, "unknown", "offline")
+            links = build_mesh([duplicate, leaf, hub])["a"].links
+            self.assertFalse(links["b"].parent)
+        leaf.neighbors = [Neighbor("02", None, None, trel=True)]
+        self.assertFalse(build_mesh([leaf, hub])["a"].links["b"].parent)
+        leaf.neighbors.clear()
+        hub.status = "stale"
+        self.assertFalse(build_mesh([leaf, hub])["a"].links)
+
     def test_parent_only_keeps_failed_read_and_rejects_ambiguous_parent(self):
         leaf = Node("a", "Shade", "01", "sleepy", "timeout")
         child = Neighbor("01", -79, 2, 4.29, child=True)
@@ -104,6 +156,7 @@ class MeshTest(unittest.TestCase):
                 "radio_neighbors": 2,
                 "weakest_rssi": -81,
                 "weakest_peer": "Leaf",
+                "weakest_peer_id": mesh["node_id"]("d"),
                 "trel_count": 1,
             },
         )
@@ -112,6 +165,16 @@ class MeshTest(unittest.TestCase):
         readings = build_mesh([hub, plug, leaf])
         self.assertEqual(readings["a"].status, "unmeasured")
         self.assertEqual(readings["a"].summary["radio_neighbors"], 2)
+
+    def test_weakest_peer_uses_same_identity_as_links(self):
+        hub = Node("a", "Hub", "01", "border_router", "ok", [Neighbor("02", -77, 3)])
+        leaf = Node("b", "Lamp", "02", "router", "ok", [])
+        other = Node("c", "Lamp", "03", "sleepy", "ok", [Neighbor("01", -84, 3)])
+        for peers, key in (([leaf, other], "c"), ([leaf], "b"), ([], "02")):
+            reading = build_mesh([hub, *peers])["a"]
+            self.assertEqual(reading.summary["weakest_peer_id"], mesh["node_id"](key))
+        hub.neighbors.clear()
+        self.assertIsNone(build_mesh([hub])["a"].summary["weakest_peer_id"])
 
     def test_router_hints_compare_whole_cost_and_resolve_local_destination(self):
         source = Node(
@@ -157,10 +220,18 @@ class MeshTest(unittest.TestCase):
 
         self.assertEqual(links()["b"].next_hop_for, ("Outlet", "Local"))
         self.assertFalse(links()["c"].next_hop_for)
+        # Two identically named destinations must remain distinguishable without leaking keys.
+        outlet.name = local.name = "Bridge"
+        estimate = links()["b"]
+        self.assertEqual(estimate.next_hop_for, ("Bridge", "Bridge"))
+        self.assertEqual(estimate.next_hop_ids, (mesh["node_id"]("c"), mesh["node_id"]("d")))
+        self.assertEqual(estimate.attributes()["next_hop_ids"], estimate.next_hop_ids)
+        self.assertNotIn("key", estimate.attributes())
         # A tie stays direct. A local router ID on another network is not a match.
         far.update({"5": 2, "6": 2})
         local.neighbors.clear()
         self.assertEqual(links()["b"].next_hop_for, ("Router 0",))
+        self.assertEqual(links()["b"].next_hop_ids, (None,))
         for bad in (
             {"3": 63},
             {"3": True},

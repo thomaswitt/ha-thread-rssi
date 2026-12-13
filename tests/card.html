@@ -13,14 +13,15 @@
 <script src="../custom_components/thread_rssi/thread-rssi-card.js"></script>
 <script>
   const params = new URLSearchParams(location.search);
-  const mode = params.get("case");
+  const mode = params.get("case") || params.get("mode");
   if (params.get("theme") === "dark") document.body.className = "dark";
   const states = {};
-  function node(id, device, role, links = [], status = "ok") {
+  function node(id, device, role, links = [], status = "ok", target = states) {
     const entity_id = "sensor." + id;
-    states[entity_id] = { entity_id, state: status, attributes: {
+    target[entity_id] = { entity_id, state: status, attributes: {
       thread_rssi: "node", thread_rssi_id: "test-" + id, device, role, status, links, role_cached: status === "timeout",
     }};
+    return target[entity_id].attributes;
   }
   function link(peer, peer_role, quality, rssi, reverse_rssi, lqi, error_rate) {
     return { peer, peer_role, quality, rssi, reverse_rssi, lqi, error_rate };
@@ -78,11 +79,12 @@
   }};
   const readingStates = { ...states };
   // Deliberately unrelated entity IDs exercise renamed sensors and peer-specific history.
-  function signal(id, device, metric, value, peer) {
+  function signal(id, device, metric, value, peer, target = readingStates) {
     const entity_id = "sensor." + id;
-    readingStates[entity_id] = { entity_id, state:String(value), attributes:{
+    target[entity_id] = { entity_id, state:String(value), attributes:{
       thread_rssi:"signal", thread_rssi_id:"test-" + device, metric, peer, unit_of_measurement:"dBm",
     }};
+    return target[entity_id].attributes;
   }
   signal("north", "desk", "rssi", -48, "Gallery hub");
   signal("south", "desk", "reverse_rssi", -54, "Gallery hub");
@@ -99,15 +101,56 @@
     "Plant sensor":"smoke_detector", "Hall switch":"other",
   };
   const readingConfig = { mode:"readings", device_types, aliases:{ "Desk lamp":"Task light", "Gallery hub":"Art room" } };
+  const meshConfig = { mode:"mesh", device_types:{Hall:"repeater", Spare:"repeater"} };
+  function meshStates() {
+    const network = {};
+    const add = (name, role, status) => node(name.toLowerCase(), name, role, [], status, network);
+    const [west, central, east] = ["West", "Central", "East"].map(name => add(name, "border_router"));
+    const hall = add("Hall", "router");
+    const desk = add("Desk", "router");
+    add("Spare", "router", "offline");
+    function report(source, peer, quality, ...metrics) {
+      const row = { ...link(peer.device, peer.role, quality, ...metrics), peer_id:peer.thread_rssi_id };
+      source.links.push(row);
+      return row;
+    }
+    // Both tables describe the same physical pair. Only their local LQI and errors apply.
+    for (const [a, b, local, remote] of [[hall, east, -44, -62], [east, desk, -49, -55], [hall, desk, -58, -59]]) {
+      report(a, b, "good", local, remote, 3, 0);
+      report(b, a, "good", remote, local, 3, 4);
+    }
+    hall.links[0].next_hop_for = ["Central"];
+    report(hall, central, "poor", -90, -87, 1, 0);
+    report(central, hall, "poor", -87, -90, 2, null);
+    for (const peer of [west, east]) {
+      report(central, peer, "trel");
+      report(peer, central, "trel");
+    }
+    const names = ["Office blind", "Door lock", "Study sensor", "Kitchen blind", "Smoke alarm", "Guest blind",
+      "Bedroom lock", "Hall sensor", "Desk blind", "Piano light", "Front door", "Bathroom blind", "Lamp", "Window"];
+    names.forEach((name, i) => {
+      const child = node("child" + i, name, "sleepy", [], "ok", network);
+      const reverse = [-75, -76, -85, -86, null][i % 5];
+      const quality = reverse == null || reverse >= -75 ? "good" : reverse >= -85 ? "fair" : "poor";
+      report(child, i < 8 ? west : east, quality, -53-i, reverse, 3, i).parent = true;
+    });
+    signal("hall_in", "hall", "rssi", -90, "Central", network).peer_id = central.thread_rssi_id;
+    signal("hall_out", "hall", "reverse_rssi", -87, "Central", network).peer_id = central.thread_rssi_id;
+    return network;
+  }
   const card = document.querySelector("thread-rssi-card");
-  const config = mode === "readings" ? readingConfig : mode === "border_routers" ? { mode } : {
+  if (mode === "mesh") card.style.maxWidth = "1120px";
+  const config = mode === "mesh" ? meshConfig : mode === "readings" ? readingConfig : mode === "border_routers" ? { mode } : {
     filter: params.get("filter") || "all", device_types,
     entity: { node: "sensor.desk", metric: "sensor.dbm", missing: "sensor.missing" }[mode],
   };
   card.setConfig({language: params.get("language"), ...config});
-  card.hass = { language: params.get("lang") || "en", states: mode === "empty" ? {} : mode === "readings" ? readingStates : states };
+  const previewStates = mode === "empty" ? {} : mode === "mesh" ? meshStates() : mode === "readings" ? readingStates : states;
+  card.hass = { language: params.get("lang") || "en", states:previewStates };
   card.addEventListener("hass-more-info", e => document.body.dataset.lastEntity = e.detail.entityId);
-  card.shadowRoot.querySelector("ha-card").style.cssText = "background:var(--card-background-color);border-radius:16px;box-shadow:0 2px 6px #0001";
+  requestAnimationFrame(() => {
+    card.shadowRoot.querySelector("ha-card").style.cssText = "background:var(--card-background-color);border-radius:16px;box-shadow:0 2px 6px #0001";
+  });
 </script>
 <script>
   // Open card.html?test in any browser. The assertions use the same fixture as the visual preview.
@@ -223,7 +266,7 @@
     const desk = states["sensor.desk"];
     const extra = ["North hub", "West hub"].map(name => link(name, "border_router", "poor", -91, -87, 1, 0));
     card.setConfig({filter:"border_routers"});
-    check(count() === 4 && root.textContent.includes("LAN · TREL"), "Both directions and TREL");
+    check(count() === 4 && root.textContent.includes("Local network"), "Both directions and TREL");
     card.hass = { language:"en", states: { ...states, "sensor.desk": { ...desk, attributes:{
       ...desk.attributes, links:[...desk.attributes.links, ...extra],
     }} }};
@@ -237,7 +280,7 @@
     check(!issues() && count() === 5, "Fixed Issues view has no redundant toggle");
     card.setConfig({filter:"coordinators"});
     check(!find(".tabs") && root.querySelectorAll(".coordinator").length === 2, "Border routers only");
-    check(root.textContent.includes("Radio neighbours 1 · TREL 1") && root.textContent.includes("-65 dBm") &&
+    check(root.textContent.includes("Radio neighbours 1 · Local network 1") && root.textContent.includes("-65 dBm") &&
       root.textContent.includes("Door sensor") && root.textContent.includes("Peer reports"), "Incoming links on unmeasured router");
     card.hass = { language:"en", states: { "sensor.studio": {...states["sensor.studio"], state:"unavailable"} } };
     check(!root.textContent.includes("-65 dBm") && root.textContent.includes("Source unavailable"), "No stale summary");
@@ -263,7 +306,7 @@
       "Deduplicate peers by ID and identify the weakest radio neighbour");
     const neighbours = Array.from(studio.querySelectorAll(".router-link"), row => row.textContent);
     check(neighbours.length === 2 && neighbours.some(text => text.includes("Contact") && text.includes("-65")) &&
-      neighbours.some(text => text.includes("Gallery hub") && text.includes("TREL")),
+      neighbours.some(text => text.includes("Gallery hub") && text.includes("Local network")),
       "Incoming child and LAN neighbours on a router with no local reports");
     card.setConfig({language:"en", aliases});
     card.hass = { language:"de", states };
@@ -324,7 +367,7 @@
     check(count() === 5 && root.querySelectorAll(".warning").length === 5, "Partial results stay visible as issues");
     check(root.textContent.includes("– / -55") && root.textContent.includes("Partial"), "Parent and TREL readings");
     card.setConfig({ filter:"coordinators" });
-    check(root.textContent.includes("LAN only") && root.textContent.includes("TREL 1"), "No invented radio values");
+    check(root.textContent.includes("Local network only") && root.textContent.includes("Local network 1"), "No invented radio values");
     reports.offline.state = "source_down";
     card.setConfig({filter:"all"});
     check(find(".unavailable") && root.querySelectorAll(".warning").length === 4, "Source outage overrides parent reports");
@@ -396,7 +439,7 @@
       chart("frame", "glass");
       const tiles = root.querySelectorAll(".measurements strong");
       check(tiles[0].textContent.includes("-82") && tiles[1].textContent.includes("-70") &&
-        measures().includes("LQI at child"), "Parent view reverses RSSI and identifies the reporting child");
+        measures().includes("Link quality at child"), "Parent view reverses RSSI and identifies the reporting child");
       choose("devices", "sensor.blinds");
       await flush();
       chart("glass", "frame");
@@ -410,14 +453,14 @@
       choose("devices", "sensor.gallery");
       choose("neighbours", "Studio hub");
       await flush();
-      noRadio("LAN · TREL");
+      noRadio("Local network");
       card.hass = { language:"en", states:readingStates };
       choose("devices", "sensor.studio");
       choose("neighbours", "Door sensor");
       await flush();
       chart("hinge");
       check(find(".measurements strong").textContent === "–" && measures().includes("-65") &&
-        measures().includes("LQI at neighbour"), "Inbound-only radio readings retain their reporting direction");
+        measures().includes("Link quality at neighbour"), "Inbound-only radio readings retain their reporting direction");
       const multi = { ...desk, attributes:{...desk.attributes, role:"end_device",
         links:desk.attributes.links.map((link, index) => ({...link, peer:"Same name", peer_id:"id-" + index}))} };
       const door = readingStates["sensor.door"];
@@ -456,7 +499,281 @@
       check(blinds.map(option => option.text).join("|") === positions.join("|") &&
         !categories().some(label => label.startsWith("Smoke detectors")), "Blind positions and no empty picker groups");
     }
-    checkReadings().then(() => {
+    async function checkMesh() {
+      // The CI DOM dump stops at page load. Drain each render frame before it snapshots the page.
+      const { requestAnimationFrame, cancelAnimationFrame, loadCardHelpers } = window;
+      const frames = new Map();
+      let serial = 0, requests = 0;
+      window.requestAnimationFrame = callback => { frames.set(++serial, callback); return serial; };
+      window.cancelAnimationFrame = id => frames.delete(id);
+      window.loadCardHelpers = () => { requests++; return loadCardHelpers(); };
+      async function paint() {
+        for (const [id, callback] of [...frames]) if (frames.delete(id)) callback(performance.now());
+        await Promise.resolve();
+        await Promise.resolve();
+      }
+      const all = selector => [...root.querySelectorAll(selector)];
+      const buttons = () => all("button.mesh-node");
+      const button = name => buttons().find(b => b.querySelector(".node-name").textContent === name);
+      const detail = () => find(".mesh-inspector").textContent;
+      const open = async b => { b.click(); await paint(); };
+      const peer = name => open(all(".mesh-inspector .mesh-peer").find(b => b.textContent.includes(name)));
+      const coords = b => JSON.stringify([b.offsetLeft, b.offsetTop]);
+      const network = meshStates();
+      try {
+        card.style.width = card.style.maxWidth = "1120px";
+        card.setConfig(meshConfig);
+        card.hass = { language:"en", states:network };
+        await paint();
+        check(buttons().length === 20 && all(".mesh-edge").length === 20 &&
+          /20\D+20\D+1\b/.test(find(".mesh-summary").textContent), "26 reports yield 20 links, 20 devices and one offline");
+        check(["good", "fair", "poor", "trel"].every((q, i) => all(".mesh-edge." + q).length === [8, 6, 4, 2][i]),
+          "Boundary readings, one-sided links and two distinct LAN links");
+        const hall = button("Hall");
+        check(hall.tabIndex === 0 && hall.offsetHeight >= 44, "Keyboard and touch access");
+        hall.focus();
+        await open(hall);
+        await peer("Central");
+        check(["-90", "-87", "0%"].every(value => detail().includes(value)) && /[–—]/.test(detail()) &&
+          !requests && find(".mesh-history"), "Both reporters, zero and missing errors, no automatic history");
+        await open(find(".mesh-history"));
+        const chart = find(".test-graph")?.config;
+        check(chart?.hours_to_show === 24 && chart.entities.map(e => e.entity).join() === "sensor.hall_in,sensor.hall_out",
+          "Only the selected radio pair loads HA history");
+        await peer("East");
+        check(/Likely.*Central/.test(detail()) && !find(".test-graph") && !find(".mesh-history"),
+          "A hint belongs to the measured first hop, never the old chart");
+        find(".mesh-close").focus();
+        find(".mesh-close").dispatchEvent(new KeyboardEvent("keydown", {key:"Escape", bubbles:true, composed:true}));
+        await paint();
+        check(!find(".mesh-inspector")?.getClientRects().length && root.activeElement === hall,
+          "Escape closes details and restores focus to the device");
+        const before = buttons().map(coords).join();
+        let changed = false;
+        const observer = new MutationObserver(() => { changed = true; });
+        observer.observe(find(".mesh"), { subtree:true, attributes:true, childList:true, characterData:true });
+        card.hass = { language:"en", states:{ ...network, unrelated:{attributes:{}} } };
+        await paint();
+        check(!changed && !observer.takeRecords().length, "Unrelated HA changes leave the graph alone");
+        observer.disconnect();
+        for (let i = 0; i < 10; i++) {
+          const next = structuredClone(network);
+          next["sensor.hall"].attributes.links[0].rssi = next["sensor.east"].attributes.links[0].reverse_rssi = -42-i;
+          card.hass = { language:"en", states:i % 2 ? next : Object.fromEntries(Object.entries(next).reverse()) };
+          await paint();
+          check(root.activeElement === hall && buttons().map(coords).join() === before, "Polling preserves focus and positions");
+        }
+        await open(find(".mesh-issues"));
+        check(find(".mesh-issues").getAttribute("aria-pressed") === "true" && buttons().length === 20 &&
+          all(".mesh-edge").length === 20, "Issue highlighting keeps the full mesh");
+        await open(find(".mesh-issues"));
+        await open(button("Central"));
+        await peer("Hall");
+        check(detail().includes("-87") && detail().includes("-90"), "Asymmetric signal is visible from either endpoint");
+        await peer("West");
+        check(detail().includes("Local network") && !find(".mesh-history"), "LAN has no signal history");
+        await open(find(".mesh-close"));
+        const changedPair = structuredClone(network);
+        signal("central_in", "central", "rssi", -80, "Hall", changedPair).peer_id = "test-hall";
+        changedPair["sensor.central"].attributes.links.find(row => row.peer === "Hall").rssi = -80;
+        await open(hall);
+        await peer("Central");
+        all(".mesh-metrics button")[1].focus();
+        card.hass = { language:"en", states:changedPair };
+        await paint();
+        check(detail().includes("-80") && detail().includes("Reports disagree") &&
+          root.activeElement === all(".mesh-metrics button")[1], "Own report wins and keyboard focus survives a poll");
+        await open(find(".mesh-history"));
+        check(find(".test-graph").config.entities[1].entity === "sensor.central_in", "History follows the winning reporter");
+        await open(find(".mesh-issues"));
+        check(find(".mesh-inspector").hidden && find(".mesh-edge.muted"), "Issues clears selection before highlighting");
+        await open(find(".mesh-issues"));
+        card.hass = { language:"en", states:network };
+        await paint();
+        // A delayed HA helper must not attach a chart to a lost or newly selected connection.
+        await open(hall);
+        await peer("Central");
+        let release;
+        window.loadCardHelpers = () => new Promise(resolve => { release = resolve; });
+        await open(find(".mesh-history"));
+        const lost = structuredClone(network);
+        for (const [a, b] of [["hall", "central"], ["central", "hall"]]) {
+          const attrs = lost["sensor." + a].attributes;
+          attrs.links = attrs.links.filter(row => row.peer_id !== "test-" + b);
+        }
+        card.hass = { language:"en", states:lost };
+        hall.onmouseenter();
+        hall.onmouseleave();
+        await paint();
+        release(await loadCardHelpers());
+        await paint();
+        check(detail().includes("Link no longer reported") && !find(".test-graph"), "No automatic peer switching on link loss");
+        await open(find(".mesh-close"));
+        const altered = structuredClone(network);
+        altered["sensor.child0"].attributes.links[0].parent = false;
+        altered["sensor.child2"].attributes.device = "<img src=x>";
+        altered["sensor.desk"].attributes.links.push({
+          ...link("? 0123456789abcdef", "unknown", "unknown", null, null), peer_id:"opaque-identifier",
+        });
+        card.hass = { language:"en", states:altered };
+        await paint();
+        await open(button("Office blind"));
+        await peer("West");
+        check(/unconfirmed/i.test(find(".mesh").textContent), "A sole neighbour cannot prove the parent");
+        check(!find("img") && !/0123456789abcdef|opaque-identifier|test-hall/.test(root.innerHTML) &&
+          root.textContent.includes("Unknown neighbour"), "No executable labels, raw addresses or stable IDs in markup");
+        card.style.width = "390px";
+        card.hass = { language:"en", states:network };
+        await paint();
+        check(all(".mesh-edge").length === 6 && find(".mesh").scrollWidth <= 390, "Narrow cards start collapsed");
+        await open(all(".mesh-toggle").find(b => b.getAttribute("aria-label").startsWith("West")));
+        check(all(".mesh-edge").length === 14, "Expand only the selected branch");
+        const heard = structuredClone(network);
+        const child = heard["sensor.child0"];
+        child.state = child.attributes.status = "timeout";
+        child.attributes.links[0].rssi = null;
+        card.hass = { language:"en", states:heard };
+        await paint();
+        await open(button("Office blind"));
+        check(detail().includes("Reported by router only") && detail().includes("One-sided") &&
+          detail().includes("Timeout"), "Retain the warning beside fresh one-sided evidence");
+        await open(find(".mesh-close"));
+        card.style.width = "1120px";
+        const showMesh = async (states, language = "en") => {
+          card.hass = { language, states:structuredClone(states) };
+          await paint();
+        };
+        const pair = {};
+        node("bridge", "Bridge", "border_router", [], "ok", pair);
+        for (const [status, quality, value, count] of [
+          ["timeout", "good", -65, 1], ["partial", "good", -65, 1],
+          ["ok", "fair", -82, 2], ["ok", "poor", -91, 2],
+        ]) {
+          node("shade", "Shade", "sleepy", [
+            { ...link("Bridge", "border_router", quality, null, value), peer_id:"test-bridge", parent:true },
+          ], status, pair);
+          await showMesh(pair);
+          check(Number(find(".mesh-issues .issue-count").textContent) === count &&
+            button("Bridge").classList.contains("flag") === (count === 2),
+            "Only signal issues affect both endpoints for " + status + " / " + quality);
+        }
+
+        delete pair["sensor.bridge"];
+        await showMesh(pair);
+        await open(button("Bridge"));
+        check(detail().includes("Border router") && !/Unknown neighbour|No reading/.test(detail()) &&
+          !find(".mesh-heading a[href]"), "Named neighbours without a status sensor keep their role and name");
+        const visibleActions = () => all(".mesh-heading .mesh-open").filter(b => b.getClientRects().length);
+        check(!visibleActions().length, "Missing status has no dangling action");
+        await open(find(".mesh-close"));
+        const offline = { ...network, "sensor.spare":structuredClone(network["sensor.spare"]) };
+        const entities = { "sensor.spare":{device_id:"registry-device"} };
+        card.hass = { language:"en", states:offline, user:{is_admin:true}, entities };
+        await paint();
+        await open(button("Spare"));
+        check(visibleActions().length === 1 &&
+          visibleActions()[0].getAttribute("href") === "/config/devices/device/registry-device",
+          "Offline devices without a link still open their Home Assistant device page");
+        card.hass = { language:"en", states:offline, user:{is_admin:false}, entities };
+        await paint();
+        check(!find(".mesh-heading a[href]") && visibleActions().length === 1,
+          "Only the status action for users without admin access");
+        await open(find(".mesh-heading button.mesh-open:not([hidden])"));
+        check(document.body.dataset.lastEntity === "sensor.spare", "Fall back to the exact status sensor");
+        await open(find(".mesh-close"));
+        const solitary = {};
+        node("mystery", "Lamp", "unknown", [], "ok", solitary);
+        await showMesh(solitary, "de");
+        await open(button("Lamp"));
+        check(find(".mesh-summary").textContent.includes("1 Gerät") && detail().includes("Unbekannte Rolle") &&
+          !detail().includes("Kein Messwert"), "German singular and missing role are distinct from missing readings");
+
+        const roaming = structuredClone(network);
+        const mobile = roaming["sensor.child0"].attributes;
+        mobile.role = "reed";
+        mobile.links.unshift({ ...link("East", "border_router", "good", -35, -39), peer_id:"test-east" });
+        await showMesh(roaming);
+        const shadeGroup = () => button("Office blind").closest(".mesh-group");
+        check(shadeGroup()?.contains(button("West")), "A stronger second neighbour cannot override a confirmed parent");
+        mobile.links[0].parent = true;
+        await showMesh(roaming);
+        check(button("Office blind").closest(".mesh-unassigned"), "Competing claims leave the child unassigned");
+
+        // West has children, so we can identify its button without relying on the numbering scheme.
+        for (const useAliases of [false, true]) {
+          const same = structuredClone(network);
+          const aliases = useAliases ? { West:"Gateway", Central:"Gateway", Hall:"Repeater" } : {};
+          if (!useAliases) {
+            same["sensor.west"].attributes.device = "Central";
+            for (const state of Object.values(same)) {
+              for (const row of state.attributes.links ?? []) if (row.peer_id === "test-west") row.peer = "Central";
+            }
+          }
+          const via = same["sensor.hall"].attributes.links[0];
+          via.next_hop_for = [useAliases ? "West" : "Central"];
+          via.next_hop_ids = ["test-west"];
+          card.setConfig({ ...meshConfig, aliases });
+          await showMesh(same);
+          const target = shadeGroup().querySelector(".node-name").textContent;
+          check(all(".node-name").filter(n => n.textContent === target).length === 1, "Distinct duplicate labels");
+          await open(button(useAliases ? "Repeater" : "Hall"));
+          await peer("East");
+          check(find(".mesh-hint")?.textContent.endsWith(target), "Route hint matches its exact destination button");
+          if (useAliases) check(detail().includes("Hall") && detail().includes("Repeater"), "Keep original name beside alias");
+          else {
+            delete via.next_hop_ids;
+            await showMesh(same);
+            check(!find(".mesh-hint") || /ambiguous/i.test(find(".mesh-hint").textContent),
+              "A legacy route hint cannot pick between devices by name");
+          }
+        }
+        // A single-device card still needs names from outside the visible table.
+        const hallState = structuredClone(network["sensor.hall"]);
+        const westState = structuredClone(network["sensor.west"]);
+        westState.attributes.device = "Central";
+        Object.assign(hallState.attributes.links[0], {next_hop_ids:["test-west"]});
+        const solo = { "sensor.hall":hallState, "sensor.west":westState };
+        card.setConfig({entity:"sensor.hall"});
+        card.hass = { language:"en", states:solo };
+        check(find(".route").textContent.endsWith("Central · 2") &&
+          find("tbody").textContent.includes("Central · 1"), "Single-device hints distinguish two routers");
+        card.hass = { language:"en", states:{"sensor.hall":hallState} };
+        check(/ambiguous/i.test(find(".route").textContent), "A hidden target cannot point to its namesake");
+
+        const summaries = structuredClone(solo);
+        Object.assign(summaries["sensor.west"].attributes, {
+          weakest_rssi:-80, weakest_peer:"Central", weakest_peer_id:"test-central",
+        });
+        for (const options of [{filter:"coordinators"}, {mode:"border_routers"}]) {
+          card.setConfig(options);
+          card.hass = { language:"en", states:summaries };
+          const summary = () => find(".coordinator .reading-value, .router-min").textContent;
+          check(summary().includes("Central · 1"), "Weakest peer uses the same label as the link");
+          const unnamed = structuredClone(summaries);
+          Object.assign(unnamed["sensor.west"].attributes, {
+            weakest_peer:"? 0123456789abcdef", weakest_peer_id:"test-missing",
+          });
+          card.hass = { language:"en", states:unnamed };
+          check(!summary().includes("0123456789abcdef") && summary().includes("Unknown neighbour"),
+            "The weakest peer summary hides placeholder addresses");
+        }
+        card.setConfig(meshConfig);
+        const serialName = "Light 0123456789abcdef";
+        const named = structuredClone(network);
+        named["sensor.hall"].attributes.device = serialName;
+        await showMesh(named);
+        await open(button(serialName));
+        check(detail().includes(serialName), "Serial numbers in real Home Assistant names stay intact");
+        const down = structuredClone(network);
+        for (const s of Object.values(down)) s.state = "source_down";
+        card.hass = { language:"en", states:down };
+        await paint();
+        check(!find(".mesh-edge") && root.textContent.includes("Source unavailable"), "No stale links during source outage");
+      } finally {
+        Object.assign(window, { requestAnimationFrame, cancelAnimationFrame, loadCardHelpers });
+      }
+    }
+    checkReadings().then(checkMesh).then(() => {
       document.body.dataset.tests = "passed";
       document.title = "Passed";
     }).catch(error => {

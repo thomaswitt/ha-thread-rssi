@@ -38,3 +38,16 @@ views:
             grid_options:
               columns: full
               rows: auto
+  - title: Mesh
+    path: mesh
+    type: sections
+    max_columns: 3
+    sections:
+      - type: grid
+        column_span: 3
+        cards:
+          - type: custom:thread-rssi-card
+            mode: mesh
+            grid_options:
+              columns: full
+              rows: auto

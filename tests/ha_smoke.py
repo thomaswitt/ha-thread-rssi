@@ -195,11 +195,25 @@ async def exercise(hass):
         )
         assert hub.attributes["radio_neighbors"] == 1 and hub.attributes["trel_count"] == 1
         assert hub.attributes["weakest_rssi"] == -82
+        assert hub.attributes["weakest_peer_id"] == node_id
         hub_id = hub.attributes["thread_rssi_id"]
         assert hub_id != node_id
         assert link["peer_id"] == hub_id
         assert readings(hub_id) == {"weakest_rssi": "-82"}
         assert readings(node_id) == {"rssi": "-64", "reverse_rssi": "-82"}
+        # A stronger neighbor must not displace a uniquely confirmed parent.
+        read.return_value["0/53/7"].append(neighbor | {"0": 3, "6": -38})
+        await entry.runtime_data.async_refresh()
+        await hass.async_block_till_done()
+        links = hass.states.get(node.entity_id).attributes["links"]
+        assert [link["parent"] for link in links] == [True, False]
+        assert links[0]["peer_id"] == hub_id
+        assert hass.states.get(quality.entity_id).attributes["parent"]
+        assert readings(node_id) == {"rssi": "-64", "reverse_rssi": "-82"}
+        peer_signals = signal().keys() - signals.keys()
+        assert len(peer_signals) == 4
+        read.return_value["0/53/7"].pop()
+
         device.node_data.attributes["0/53/1"] = 2
         read.side_effect = TimeoutError
         await entry.runtime_data.async_refresh()
@@ -287,7 +301,9 @@ async def exercise(hass):
         await hass.async_block_till_done()
         assert entry.state is ConfigEntryState.LOADED
         assert entry.runtime_data.update_interval.total_seconds() == 15 * 60
-        assert signal() == signals, (signal(), signals)
+        # Registry entries for retired links remain unavailable after a reload.
+        expected_signals = signals | dict.fromkeys(peer_signals, "unavailable")
+        assert signal() == expected_signals, (signal(), expected_signals)
         assert hass.states.get(node.entity_id).attributes["status"] == "ok"
         assert hass.states.get(node.entity_id).attributes["thread_rssi_id"] == node_id
 

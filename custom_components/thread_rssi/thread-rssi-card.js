@@ -8,10 +8,10 @@
     noIssues: "No issues found", routerDirection: "dBm at router / at neighbour",
     connected: "Child devices", otherRadio: "Other radio neighbours", online: "Online", minimum: "Weakest",
     sleepy: "Sleepy", router: "Router", border_router: "Border router", leader: "Leader",
-    end_device: "End device", reed: "REED", detached: "Detached", unknown: "No reading",
-    partial: "Partial", children: "Child links", lanOnly: "LAN only", timeout: "Timeout", offline: "Offline", error: "Read failed", empty: "No neighbour",
+    end_device: "End device", reed: "Router-capable end device", detached: "Detached", unknown: "No reading",
+    partial: "Partial", children: "Child links", lanOnly: "Local network only", timeout: "Timeout", offline: "Offline", error: "Read failed", empty: "No neighbour",
     unmeasured: "No reports", reported: "Peer reports", not_polled: "Not polled", cached: "cached", stale: "Expired", unavailable: "Source unavailable",
-    good: "Good", fair: "Fair", poor: "Weak", trel: "LAN · TREL",
+    good: "Good", fair: "Fair", poor: "Weak", trel: "Local network", signal: "Signal", linkQuality: "Link quality",
     device: "Device", peer: "Neighbour", errorRate: "Errors", search: "Search", hint: "Find a device or neighbour",
     sort: "Sort by", type: "Type", weakest: "Weakest first", highest: "Most errors", name: "Name",
     types: { border_router: "Border routers", repeater: "Repeaters", blind: "Blinds",
@@ -23,20 +23,29 @@
     radio: "Radio neighbours", noRouters: "No border routers found",
     observed: "Weakest measured signal, including reports from neighbours. Some links are measured in only one direction.",
     help: "Weaker direction sets the colour", noValue: "No value",
-    readings: "Readings", atDevice: "RSSI at device", atPeer: "RSSI at neighbour",
+    readings: "Readings", atDevice: "Signal at device", atPeer: "Signal at neighbour",
     child: "Child", atChild: "at child", atNeighbour: "at neighbour", history: "Signal history · 24 h",
     follows: "History follows the end device across parent changes.",
-    noHistory: "Signal history unavailable", noRadio: "LAN connection without radio readings",
+    mesh: "Mesh", unknownNeighbour: "Unknown neighbour", unnamed: "Device", unassigned: "Unassigned",
+    unknownRole: "Unknown role", threadRouter: "Thread router", ambiguous: "ambiguous",
+    devicePage: "Open device", statusPage: "Open status sensor", original: "Home Assistant name",
+    unconfirmed: "Unconfirmed", parentOnly: "Reported by router only", oneSided: "One-sided",
+    conflict: "Reports disagree", lost: "Link no longer reported", switchSide: "Switch endpoint",
+    focusIssues: "Highlight issues", close: "Close", showHistory: "View signal history",
+    receiver: "Receiver", atEnd: "Colour at each end shows received signal", reports: "Reports",
+    coverage: "Only reported links are shown. Spacing does not indicate distance.",
+    likely: "Likely first hop towards", offlineCount: "offline", deviceCount: "devices", singleDevice: "device", linkCount: "links", singleLink: "link", singleChild: "child device",
+    noHistory: "Signal history unavailable", noRadio: "Local network connection without radio readings",
   };
   const de = {
     border_routers: "Border Router", issues: "Probleme", issuesHint: "Nur Geräte mit Problemen anzeigen",
     noIssues: "Keine Probleme gefunden", routerDirection: "dBm am Router / am Nachbarn",
     connected: "Endgeräte", otherRadio: "Weitere Funknachbarn", online: "Online", minimum: "Schwächstes Signal",
     sleepy: "Schlafend", router: "Router", border_router: "Border Router", leader: "Leader",
-    end_device: "Endgerät", reed: "REED", detached: "Getrennt", unknown: "Kein Messwert",
-    partial: "Unvollständig", children: "Endgeräte", lanOnly: "Nur LAN", timeout: "Zeitüberschreitung", offline: "Offline", error: "Lesefehler", empty: "Kein Nachbar",
+    end_device: "Endgerät", reed: "Routerfähiges Endgerät", detached: "Getrennt", unknown: "Kein Messwert",
+    partial: "Unvollständig", children: "Endgeräte", lanOnly: "Nur lokales Netzwerk", timeout: "Zeitüberschreitung", offline: "Offline", error: "Lesefehler", empty: "Kein Nachbar",
     unmeasured: "Keine Meldungen", reported: "Nachbarmeldungen", not_polled: "Nicht abgefragt", cached: "gespeichert", stale: "Veraltet", unavailable: "Quelle nicht verfügbar",
-    good: "Gut", fair: "Mäßig", poor: "Schwach", trel: "LAN · TREL",
+    good: "Gut", fair: "Mäßig", poor: "Schwach", trel: "Lokales Netzwerk", signal: "Signal", linkQuality: "Verbindungsqualität",
     device: "Gerät", peer: "Nachbar", errorRate: "Fehler", search: "Suchen", hint: "Gerät oder Nachbar suchen",
     sort: "Sortieren nach", type: "Typ", weakest: "Schwächste zuerst", highest: "Meiste Fehler", name: "Name",
     types: { border_router: "Border Router", repeater: "Repeater", blind: "Jalousien",
@@ -48,10 +57,19 @@
     radio: "Funknachbarn", noRouters: "Keine Border Router gefunden",
     observed: "Schwächstes gemessenes Signal einschließlich der Meldungen von Nachbarn. Einige Verbindungen sind nur einseitig messbar.",
     help: "Die schwächere Richtung bestimmt die Farbe", noValue: "Kein Wert",
-    readings: "Messwerte", atDevice: "RSSI am Gerät", atPeer: "RSSI am Nachbarn",
+    readings: "Messwerte", atDevice: "Signal am Gerät", atPeer: "Signal am Nachbarn",
     child: "Endgerät", atChild: "am Endgerät", atNeighbour: "am Nachbarn", history: "Signalverlauf · 24 h",
     follows: "Der Verlauf folgt dem Endgerät bei einem Wechsel des Parents.",
-    noHistory: "Signalverlauf nicht verfügbar", noRadio: "LAN-Verbindung ohne Funkwerte",
+    mesh: "Mesh", unknownNeighbour: "Unbekannter Nachbar", unnamed: "Gerät", unassigned: "Nicht zugeordnet",
+    unknownRole: "Unbekannte Rolle", threadRouter: "Thread-Router", ambiguous: "mehrdeutig",
+    devicePage: "Gerät öffnen", statusPage: "Statussensor öffnen", original: "Name in Home Assistant",
+    unconfirmed: "Unbestätigt", parentOnly: "Nur vom Router gemeldet", oneSided: "Einseitig",
+    conflict: "Abweichende Messungen", lost: "Verbindung nicht mehr gemeldet", switchSide: "Seite wechseln",
+    focusIssues: "Probleme hervorheben", close: "Schließen", showHistory: "Signalverlauf anzeigen",
+    receiver: "Empfänger", atEnd: "Farbe je Ende zeigt das empfangene Signal", reports: "Meldungen",
+    coverage: "Nur gemeldete Verbindungen. Abstände entsprechen keiner Entfernung.",
+    likely: "Vermutlicher erster Hop zu", offlineCount: "offline", deviceCount: "Geräte", singleDevice: "Gerät", linkCount: "Verbindungen", singleLink: "Verbindung", singleChild: "Endgerät",
+    noHistory: "Signalverlauf nicht verfügbar", noRadio: "Lokales Netzwerk ohne Funkwerte",
   };
 
   function el(tag, className, ...children) {
@@ -153,6 +171,675 @@
     return icon;
   }
 
+  function meshQuality(dbm) {
+    if (!Number.isFinite(dbm)) return "unknown";
+    return dbm >= -75 ? "good" : dbm >= -85 ? "fair" : "poor";
+  }
+
+  const validId = id => typeof id === "string" && id.trim().length > 0;
+  const publicName = value => validId(value) && !/^\? [0-9a-f]{16}$/i.test(value) ? value : null;
+
+  // Use one display name per identity across views, including neighbours without a status sensor.
+  function displayNames(sources, aliases, t) {
+    const original = new Map(), names = new Map(), counts = new Map();
+    const label = name => publicName(aliases.get(name) ?? name) ?? t.unknownNeighbour;
+    for (const { attributes: a } of sources) {
+      if (validId(a.thread_rssi_id)) original.set(a.thread_rssi_id, a.device || a.friendly_name || t.unnamed);
+    }
+    for (const source of sources) {
+      for (const { peer, peer_id } of rowsOf(source)) {
+        if (validId(peer_id) && !original.has(peer_id)) original.set(peer_id, peer);
+      }
+    }
+    for (const name of original.values()) {
+      const base = label(name);
+      counts.set(base, (counts.get(base) ?? 0) + 1);
+    }
+    const reserved = new Set(counts.keys()), numbers = new Map();
+    for (const id of [...original.keys()].sort()) {
+      const base = label(original.get(id));
+      let name = base;
+      if (counts.get(base) > 1 || base === t.unknownNeighbour) {
+        let n = numbers.get(base) ?? 0;
+        do { name = base + " · " + ++n; } while (reserved.has(name));
+        numbers.set(base, n);
+        reserved.add(name);
+      }
+      names.set(id, name);
+    }
+    function get(id, name) {
+      if (names.has(id)) return names.get(id);
+      if (!name) return name;
+      const base = label(name);
+      // A reported but missing ID cannot refer to an existing namesake.
+      const matches = counts.get(base) ?? 0;
+      return matches > (validId(id) ? 0 : 1) ? base + " (" + t.ambiguous + ")" : base;
+    }
+    return {
+      get,
+      targets: link => (link.next_hop_for ?? []).map((name, i) => get(link.next_hop_ids?.[i], name)),
+    };
+  }
+
+  const roleName = (role, t) => role && role !== "unknown" && Object.hasOwn(t, role) ? t[role] : t.unknownRole;
+
+  function buildMeshModel(sources, devices, names, t) {
+    const nodes = new Map(), edges = new Map();
+    let sourceDown = false, reports = 0;
+    sources.forEach((state, index) => {
+      const { thread_rssi_id: id, role, role_cached } = state.attributes;
+      if (!isNode(state) || !validId(id) || nodes.has(id)) return;
+      const { device, type } = devices[index];
+      const status = statusOf(state);
+      sourceDown ||= state.state === "source_down" || status === "source_down";
+      nodes.set(id, {
+        id, entityId: state.entity_id, type, role, role_cached, status,
+        device, original: publicName(state.attributes.device),
+        issue: issue({ quality: status }), edges: [],
+      });
+    });
+    sourceDown ||= nodes.size > 0 && [...nodes.values()].every(n => n.status === "unavailable");
+
+    // Collect real observations only. Readings also creates rows for the opposite endpoint.
+    for (const state of sources) {
+      const id = state.attributes.thread_rssi_id;
+      if (!nodes.has(id) || nodes.get(id).entityId !== state.entity_id || !isNode(state)) continue;
+      for (const row of rowsOf(state)) {
+        const peer = row.peer_id;
+        if (!validId(peer) || peer === id) continue;
+        if (!nodes.has(peer)) nodes.set(peer, {
+          id: peer, entityId: null, device: names.get(peer, row.peer) || t.unknownNeighbour,
+          original: publicName(row.peer), role: row.peer_role || "unknown",
+          type: row.peer_role === "border_router" ? "border_router" : "other",
+          role_cached: false, status: null, issue: false, edges: [],
+        });
+        const [a, b] = [id, peer].sort();
+        const key = JSON.stringify([a, b]);
+        if (!edges.has(key)) edges.set(key, {
+          key, a, b, reports: new Map(), rssi: new Map(), hints: new Map(),
+          child: null, parentOnly: false, conflict: false,
+        });
+        edges.get(key).reports.set(id, row);
+      }
+    }
+
+    for (const edge of edges.values()) {
+      const { a, b } = edge;
+      const rows = [...edge.reports.values()];
+      reports += rows.length;
+      const lan = rows.some(row => row.quality === "trel");
+      let minimum = Infinity;
+      for (const [id, peer] of [[a, b], [b, a]]) {
+        const own = edge.reports.get(id);
+        const local = own?.rssi, remote = edge.reports.get(peer)?.reverse_rssi;
+        // RSSI belongs to the receiver. LQI and errors stay on their original report.
+        const signal = lan ? null : [local, remote].find(Number.isFinite) ?? null;
+        edge.rssi.set(id, signal);
+        if (signal != null) minimum = Math.min(minimum, signal);
+        if (!lan && Number.isFinite(local) && Number.isFinite(remote) && local !== remote) edge.conflict = true;
+        if (!lan && Array.isArray(own?.next_hop_for) && own.next_hop_for.length) {
+          edge.hints.set(id, names.targets(own));
+        }
+      }
+      edge.quality = lan ? "trel" : meshQuality(minimum);
+      // A missed poll belongs to its device. Only signal problems affect both endpoints.
+      edge.issue = edge.conflict || issue(edge);
+      for (const id of [a, b]) {
+        const node = nodes.get(id);
+        node.edges.push(edge);
+        node.issue ||= edge.issue;
+      }
+    }
+
+    for (const [id, node] of nodes) {
+      if (!["sleepy", "end_device", "reed"].includes(node.role)) continue;
+      const parents = node.edges.filter(e => e.quality !== "trel" && e.reports.get(id)?.parent === true);
+      if (parents.length !== 1) continue;
+      const edge = parents[0], row = edge.reports.get(id);
+      if (edge.reports.get(row.peer_id)?.parent) continue;
+      edge.child = id;
+      edge.parentOnly = Boolean(row.warning && row.rssi == null && Number.isFinite(row.reverse_rssi));
+    }
+    return { nodes, edges, reports, sourceDown };
+  }
+
+  const otherEnd = (edge, id) => edge.a === id ? edge.b : edge.a;
+  const isRouter = node => ["border_router", "router", "leader"].includes(node.role) || (!node.entityId && node.role === "unknown");
+  const meshOrder = (a, b) => compareDevices(a, b, "type") || compare(a.id, b.id);
+
+  function layoutMesh({ nodes, edges }, previous, width) {
+    const all = [...nodes.values()];
+    const routers = all.filter(isRouter).sort(meshOrder);
+    const groups = new Map(routers.map(n => [n.id, []]));
+    const attachments = new Map(), slots = new Map(), loose = [];
+    for (const node of all.filter(n => !isRouter(n)).sort(meshOrder)) {
+      const confirmed = node.edges.find(e => e.child === node.id);
+      const only = node.edges.length === 1 && node.edges[0].quality !== "trel" &&
+        ["sleepy", "end_device", "reed"].includes(node.role) ? node.edges[0] : null;
+      const link = confirmed || only;
+      const parent = link ? otherEnd(link, node.id) : !node.edges.length && previous.get(node.id);
+      if (!groups.has(parent)) {
+        loose.push(node);
+        continue;
+      }
+      // A missed poll may retain a slot, never a measurement or a parent claim.
+      slots.set(node.id, parent);
+      groups.get(parent).push(node);
+      if (link) attachments.set(node.id, link);
+    }
+
+    const order = new Map(routers.map((node, i) => [node.id, i]));
+    const arcs = [], extra = [];
+    for (const edge of edges.values()) {
+      if (attachments.get(edge.a) === edge || attachments.get(edge.b) === edge) continue;
+      const a = order.get(edge.a), b = order.get(edge.b);
+      if (a == null || b == null) extra.push(edge);
+      else arcs.push({ edge, start: Math.min(a, b), end: Math.max(a, b) });
+    }
+    // Equal intervals share neither a track nor an anchor. Signal changes cannot reorder them.
+    const lanes = [];
+    arcs.sort((a, b) => (a.end - a.start) - (b.end - b.start) || a.start - b.start);
+    for (const arc of arcs) {
+      let lane = lanes.findIndex(items => items.every(o => o.end < arc.start || o.start > arc.end));
+      if (lane < 0) lane = lanes.push([]) - 1;
+      lanes[lane].push(arc);
+      arc.lane = lane;
+    }
+    const compact = width < Math.max(600, routers.length * 144);
+    const gap = compact ? 15 : 25;
+    const gutter = lanes.length ? 18 + lanes.length * gap : 0;
+    const dense = compact && width - gutter < 200;
+    return { routers, groups, slots, attachments, loose, arcs, extra, compact, dense, gap,
+      gutter: dense ? Math.max(24, width - 200) : gutter };
+  }
+
+  function reconcile(parent, children) {
+    const keep = new Set(children);
+    for (const child of [...parent.children]) if (!keep.has(child)) child.remove();
+    children.forEach((child, i) => {
+      if (parent.children[i] !== child) parent.insertBefore(child, parent.children[i] ?? null);
+    });
+  }
+
+  function svg(tag, attrs = {}) {
+    const item = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    for (const [key, value] of Object.entries(attrs)) item.setAttribute(key, value);
+    return item;
+  }
+
+  function meshIcon(icon) {
+    const item = el("ha-icon");
+    item.setAttribute("icon", "mdi:" + icon);
+    item.setAttribute("aria-hidden", "true");
+    return item;
+  }
+
+  function meshAction(name, title, action, ...content) {
+    const button = el("button", name, ...content);
+    button.title = title;
+    button.setAttribute("aria-label", title);
+    button.onclick = action;
+    return button;
+  }
+
+  class MeshView {
+    constructor(card) {
+      this.card = card;
+      const t = this.t = card.t;
+      this.buttons = new Map();
+      this.groups = new Map();
+      this.expanded = new Map();
+      this.lines = new Map();
+      this.peers = new Map();
+      this.summary = el("span", "counts mesh-summary");
+      this.issues = meshAction("mesh-issues issue-toggle", t.focusIssues, () => {
+        if (this.selected) this.close(false);
+        this.onlyIssues = !this.onlyIssues;
+        this.highlight();
+      }, t.issues, el("span", "issue-count"));
+      const toolbar = el("div", "toolbar",
+        el("header", "", el("h2", "", card.config.title ?? t.mesh), this.summary), this.issues);
+      const legend = card.legend(t.atEnd);
+      legend.querySelector(".help").remove();
+      legend.querySelector(".missing").replaceChildren(el("i"), t.unknown);
+      legend.append(el("span", "mesh-lan", el("i"), t.trel));
+      this.notice = el("div", "message");
+      this.notice.setAttribute("role", "status");
+      this.grid = el("div", "mesh-grid");
+      this.orphans = el("div", "mesh-loose");
+      this.wires = svg("svg", { class: "mesh-wires", "aria-hidden": true });
+      this.canvas = el("div", "mesh-canvas", this.grid, el("div", "mesh-unassigned",
+        el("strong", "", t.unassigned), this.orphans), this.wires);
+      this.makeInspector();
+      this.root = el("div", "mesh", toolbar, legend, this.notice, el("div", "mesh-frame", this.canvas, this.inspector), el("div", "mesh-note", t.coverage));
+      this.root.onkeydown = event => {
+        if (event.key === "Escape" && this.selected) this.close();
+      };
+      card.mount(this.root);
+      this.observer = new ResizeObserver(() => {
+        if (this.width !== this.canvas.clientWidth) this.schedule();
+      });
+    }
+
+    connect() {
+      this.observer.observe(this.canvas);
+      this.schedule();
+    }
+
+    disconnect() {
+      this.observer.disconnect();
+      cancelAnimationFrame(this.frame);
+      this.frame = null;
+      this.resetHistory();
+    }
+
+    update(nodes) {
+      this.pending = nodes;
+      this.schedule();
+    }
+
+    schedule() {
+      if (this.frame == null && this.card.isConnected) this.frame = requestAnimationFrame(() => {
+        this.frame = null;
+        if (this.pending) {
+          const nodes = this.pending;
+          this.pending = null;
+          this.model = buildMeshModel(nodes, this.card.deviceList(nodes), this.card.names, this.t);
+        }
+        if (this.model) this.render();
+      });
+    }
+
+    render() {
+      const t = this.t, { nodes, edges, sourceDown, reports } = this.model;
+      const known = [...nodes.values()].filter(n => n.entityId);
+      const offline = known.filter(n => n.status === "offline").length;
+      this.summary.textContent = [known.length + " " + (known.length === 1 ? t.singleDevice : t.deviceCount),
+        edges.size + " " + (edges.size === 1 ? t.singleLink : t.linkCount),
+        offline ? offline + " " + t.offlineCount : ""].filter(Boolean).join(" · ");
+      this.summary.title = t.reports + " " + reports;
+      this.notice.textContent = sourceDown ? t.unavailable : !nodes.size ? t.waiting : "";
+      this.notice.hidden = !this.notice.textContent;
+      this.issues.lastChild.textContent = known.filter(n => n.issue).length;
+      this.issues.hidden = !nodes.size || sourceDown;
+      this.width = this.canvas.clientWidth;
+      const plan = this.plan = layoutMesh(this.model, this.plan?.slots ?? new Map(), this.width);
+      const { routers, groups, compact, gutter, loose, attachments } = plan;
+      this.canvas.classList.toggle("compact", compact);
+      this.grid.style.setProperty("--columns", Math.max(1, routers.length));
+      this.grid.style.setProperty("--gutter", gutter + "px");
+      const active = this.card.shadowRoot.activeElement;
+      for (const id of this.groups.keys()) if (!groups.has(id)) this.groups.delete(id);
+      for (const id of this.buttons.keys()) if (!nodes.has(id)) this.buttons.delete(id);
+      reconcile(this.grid, routers.map(router => {
+        const id = router.id, children = groups.get(id);
+        const button = this.nodeButton(router);
+        const open = this.expanded.get(id) ?? !compact;
+        if (!this.groups.has(id)) {
+          const toggle = el("button", "mesh-toggle");
+          const list = el("div", "mesh-children");
+          toggle.onclick = () => {
+            this.expanded.set(id, list.hidden);
+            this.render();
+          };
+          const column = el("div", "mesh-group", button, toggle, list);
+          this.groups.set(id, { column, toggle, list });
+        }
+        const { column, toggle, list } = this.groups.get(id);
+        toggle.hidden = !children.length;
+        toggle.setAttribute("aria-expanded", String(open));
+        const values = children.flatMap(n => [...(attachments.get(n.id)?.rssi.values() ?? [])]).filter(Number.isFinite);
+        const missing = children.filter(n => n.status === "offline").length;
+        const label = children.length + " " + (children.length === 1 ? t.singleChild : t.connected) + (missing ? " · " + missing + " " + t.offlineCount : "");
+        toggle.setAttribute("aria-label", router.device + " · " + label);
+        const quality = meshQuality(Math.min(...values));
+        toggle.replaceChildren(indicator(quality, t[quality]), el("span", "", label),
+          meshIcon(open ? "chevron-up" : "chevron-down"));
+        toggle.classList.toggle("flag", children.some(n => n.issue));
+        list.hidden = !open || !children.length;
+        reconcile(list, children.map(n => this.nodeButton(n)));
+        return column;
+      }));
+      // Dock details beside the children when adjacent columns are free.
+      let free = 0, span = 0, end = 0;
+      routers.forEach((router, index) => {
+        free = groups.get(router.id).length ? 0 : free + 1;
+        if (free > span) { span = free; end = index + 1; }
+      });
+      const dock = !compact && !loose.length && span < routers.length && span * this.width / routers.length >= 440;
+      this.canvas.parentElement.classList.toggle("docked", dock);
+      this.canvas.parentElement.style.setProperty("--columns", Math.max(1, routers.length));
+      this.inspector.style.gridColumn = dock ? (end - span + 1) + " / span " + span : "";
+      this.inspector.style.marginTop = dock ? (gutter + 90) + "px" : "";
+      this.orphans.parentElement.hidden = !loose.length;
+      reconcile(this.orphans, loose.map(n => this.nodeButton(n)));
+      if (active?.isConnected && this.card.shadowRoot.activeElement !== active) active.focus({preventScroll:true});
+      if (!nodes.has(this.selected)) this.selected = this.pair = null;
+      this.inspect();
+      this.draw();
+      this.highlight();
+    }
+
+    nodeButton(node) {
+      const { id, device, role, type, status } = node, t = this.t;
+      let button = this.buttons.get(id);
+      if (!button) {
+        button = el("button", "mesh-node", meshIcon("devices"),
+          el("span", "mesh-label", el("span", "node-name"), el("small")));
+        button.onclick = () => this.select(id);
+        button.onmouseenter = () => this.highlight(id);
+        button.onmouseleave = () => this.highlight();
+        this.buttons.set(id, button);
+      }
+      const router = isRouter(node);
+      const icon = role === "border_router" ? "access-point-network" : role === "leader" ? "crown-outline" :
+        role === "router" ? (type === "repeater" ? "repeat" : "router-wireless") :
+        role === "unknown" ? "help-circle-outline" : (typeIcons[type] ?? typeIcons.other).slice(4);
+      button.firstChild.setAttribute("icon", "mdi:" + icon);
+      button.querySelector(".node-name").textContent = device;
+      const link = this.plan.attachments.get(id);
+      const note = !router && !link ? t.unassigned : link?.parentOnly ? t.parentOnly :
+        link && !link.child ? t.unconfirmed : "";
+      const state = ["ok", "unknown"].includes(status) || (status === "empty" && node.edges.length) ||
+        (status === "unavailable" && this.model.sourceDown) ? "" : t[status];
+      const detail = [state, note, node.role_cached && t.cached].filter(Boolean).join(" · ");
+      const kind = role === "router" ? t.threadRouter : roleName(role, t);
+      button.querySelector("small").textContent = detail || (router ? kind : "");
+      const title = [device, kind, detail].filter(Boolean).join(" · ");
+      button.title = title;
+      button.setAttribute("aria-label", title);
+      button.classList.toggle("hub", router);
+      button.classList.toggle("border", role === "border_router");
+      button.classList.toggle("offline", status === "offline");
+      button.classList.toggle("flag", node.issue && (router || !!state));
+      button.classList.toggle("uncertain", !!link && !link.child);
+      return button;
+    }
+
+    highlight(hover) {
+      const focus = hover || this.selected;
+      const active = this.model.nodes.get(focus);
+      const near = new Set(active?.edges.map(e => otherEnd(e, focus)));
+      this.issues.setAttribute("aria-pressed", String(!!this.onlyIssues));
+      for (const node of this.model.nodes.values()) {
+        const button = this.buttons.get(node.id);
+        button.setAttribute("aria-pressed", String(node.id === this.selected));
+        const childIssue = this.plan.groups.get(node.id)?.some(n => n.issue);
+        const dim = focus ? node.id !== focus && !near.has(node.id) : this.onlyIssues && !node.issue && !childIssue;
+        button.classList.toggle("muted", !!dim);
+      }
+      for (const [key, line] of this.lines) {
+        const edge = this.model.edges.get(key);
+        const selected = edge.a === focus || edge.b === focus;
+        line.classList.toggle("muted", focus ? !selected : !!this.onlyIssues && !edge.issue);
+        line.classList.toggle("lit", selected && (hover || !this.pair || key === this.pair));
+      }
+    }
+
+    makeInspector() {
+      const t = this.t;
+      this.heading = el("strong");
+      this.subtitle = el("small");
+      this.devicePage = el("a", "mesh-open", meshIcon("open-in-new"), t.devicePage);
+      this.statusPage = meshAction("mesh-open", t.statusPage, () => {
+        const entity = this.model.nodes.get(this.selected)?.entityId;
+        if (entity) this.card.moreInfo(entity);
+      }, meshIcon("information-outline"), t.statusPage);
+      this.closeButton = meshAction("mesh-close", t.close, () => this.close(), meshIcon("close"));
+      this.peerList = el("div", "mesh-peers");
+      this.detail = el("div", "mesh-detail");
+      this.actions = el("div", "mesh-actions");
+      this.swap = meshAction("mesh-switch", t.switchSide, () => {
+        const edge = this.model.edges.get(this.pair);
+        this.select(otherEnd(edge, this.selected), edge);
+      }, meshIcon("swap-horizontal"), t.switchSide);
+      this.historyButton = meshAction("mesh-history", t.showHistory, () => {
+        this.showHistory = true;
+        this.inspect();
+      }, meshIcon("chart-line"), t.showHistory);
+      this.card.history = el("div", "history");
+      this.resetHistory();
+      this.inspector = el("section", "mesh-inspector", el("div", "mesh-heading",
+        el("div", "", this.heading, this.subtitle), this.devicePage, this.statusPage, this.closeButton),
+        this.peerList, this.detail, this.actions, this.card.history);
+      this.inspector.hidden = true;
+    }
+
+    resetHistory() {
+      this.showHistory = false;
+      this.card.history.replaceChildren();
+      this.card.graph = this.card.graphKey = null;
+    }
+
+    select(id, edge, fromPeer = false) {
+      const node = this.model.nodes.get(id);
+      if (!edge && node.edges.length === 1) edge = node.edges[0];
+      if (!fromPeer) this.trigger = this.buttons.get(id);
+      this.onlyIssues = false;
+      this.selected = id;
+      this.pair = edge?.key;
+      this.resetHistory();
+      this.inspect();
+      this.draw();
+      this.highlight();
+      if (!fromPeer) {
+        this.closeButton.focus({ preventScroll: true });
+        this.inspector.scrollIntoView({ block: "nearest" });
+      }
+    }
+
+    close(restore = true) {
+      this.selected = this.pair = null;
+      this.inspect();
+      this.draw();
+      this.highlight();
+      if (!restore) return;
+      if (this.trigger?.getClientRects().length) this.trigger.focus();
+      else this.issues.focus();
+    }
+
+    inspect() {
+      const { nodes, edges } = this.model, t = this.t;
+      const node = nodes.get(this.selected);
+      this.inspector.hidden = !node;
+      const hass = this.card.current;
+      const deviceId = hass.user?.is_admin && node?.entityId && hass.entities?.[node.entityId]?.device_id;
+      this.devicePage.hidden = !deviceId;
+      this.statusPage.hidden = !!deviceId || !node?.entityId;
+      if (deviceId) this.devicePage.href = "/config/devices/device/" + encodeURIComponent(deviceId);
+      else this.devicePage.removeAttribute("href");
+      if (!node) {
+        this.peers.clear();
+        this.peerList.replaceChildren();
+        this.detail.replaceChildren();
+        this.actions.replaceChildren();
+        this.heading.textContent = this.subtitle.textContent = "";
+        return this.resetHistory();
+      }
+      this.heading.textContent = node.device;
+      this.subtitle.textContent = [
+        node.original && node.original !== node.device && t.original + " · " + node.original,
+        node.role === "router" ? t.threadRouter : roleName(node.role, t),
+        node.status && !["ok", "unknown"].includes(node.status) &&
+          !(node.status === "empty" && node.edges.length) && t[node.status],
+        node.role_cached && t.cached,
+      ].filter(Boolean).join(" · ");
+      const peerOf = edge => nodes.get(otherEnd(edge, node.id));
+      for (const key of this.peers.keys()) if (!edges.has(key)) this.peers.delete(key);
+      const ordered = [...node.edges].sort((a, b) => meshOrder(peerOf(a), peerOf(b)));
+      reconcile(this.peerList, ordered.map(edge => {
+        const peer = peerOf(edge);
+        let button = this.peers.get(edge.key);
+        if (!button) {
+          button = el("button", "mesh-peer");
+          button.onclick = () => this.select(this.selected, this.model.edges.get(edge.key), true);
+          this.peers.set(edge.key, button);
+        }
+        button.setAttribute("aria-pressed", String(this.pair === edge.key));
+        button.replaceChildren(indicator(edge.quality, t[edge.quality]), peer.device);
+        button.title = this.describe(edge);
+        button.setAttribute("aria-label", button.title);
+        return button;
+      }));
+      const edge = edges.get(this.pair);
+      const focusedIndex = [...this.detail.querySelectorAll("button")].indexOf(this.card.shadowRoot.activeElement);
+      this.detail.replaceChildren();
+      if (!edge) {
+        if (this.pair) this.detail.textContent = t.lost;
+        this.actions.replaceChildren();
+        return this.resetHistory();
+      }
+      const peer = peerOf(edge);
+      if (edge.quality === "trel") {
+        this.detail.append(t.noRadio);
+        reconcile(this.actions, [this.swap]);
+        return this.resetHistory();
+      }
+
+      const signals = id => {
+        const report = edge.reports.get(id);
+        return report ? this.card.signalIds(report) : {};
+      };
+      const primary = signals(node.id), secondary = signals(peer.id);
+      const metrics = el("div", "mesh-metrics");
+      const header = [t.receiver, t.signal + " · dBm", t.linkQuality, t.errorRate];
+      metrics.append(...header.map(label => el("small", "", label)));
+      const entities = [];
+      for (const receiver of [node, peer]) {
+        const value = edge.rssi.get(receiver.id), row = edge.reports.get(receiver.id);
+        const other = edge.reports.get(otherEnd(edge, receiver.id));
+        const [own, mirrored] = receiver === node ? [primary, secondary] : [secondary, primary];
+        // Use the sensor that supplied this receiver's displayed value, even during a poll.
+        const local = Number.isFinite(row?.rssi);
+        const entity = local ? own.deviceId ?? (value === other?.reverse_rssi ? mirrored.peerId : null) :
+          Number.isFinite(other?.reverse_rssi) ? mirrored.peerId : own.deviceId ?? mirrored.peerId;
+        const text = value == null ? "–" : String(value);
+        let reading = el("span", meshQuality(value), text);
+        if (entity) {
+          entities.push({ entity, name: receiver.device });
+          reading = meshAction(meshQuality(value), receiver.device + " · " + text + " dBm",
+            () => this.card.moreInfo(entity), text);
+        }
+        metrics.append(el("span", "", receiver.device), reading, el("span", "", row?.lqi ?? "–"),
+          el("span", "", row?.error_rate == null ? "–" : row.error_rate + "%"));
+      }
+      this.detail.append(metrics);
+      if (focusedIndex >= 0) metrics.querySelectorAll("button")[focusedIndex]?.focus({ preventScroll: true });
+      const tags = [t[edge.quality]];
+      if (edge.child) tags.push(t.parent + " · " + nodes.get(otherEnd(edge, edge.child)).device);
+      else if (this.plan.attachments.get(node.id) === edge || this.plan.attachments.get(peer.id) === edge)
+        tags.push(t.unconfirmed);
+      if (edge.parentOnly) tags.push(t.parentOnly);
+      if ([...edge.rssi.values()].filter(Number.isFinite).length === 1) tags.push(t.oneSided);
+      if (edge.conflict) tags.push(t.conflict);
+      this.detail.append(el("div", "mesh-caption", tags.join(" · ")));
+      const hints = edge.hints.get(node.id);
+      if (hints) {
+        const note = el("div", "mesh-hint", meshIcon("routes"), t.likely + " " + hints.join(", "));
+        note.title = t.routeHint;
+        this.detail.append(note);
+      }
+      reconcile(this.actions, entities.length ? [this.swap, this.historyButton] : [this.swap]);
+      if (!entities.length) this.resetHistory();
+      if (this.showHistory) this.card.renderHistory(entities, (primary.directed ?? secondary.directed) ? "" : t.follows);
+    }
+
+    describe(edge) {
+      const names = [edge.a, edge.b].map(id => {
+        const name = this.model.nodes.get(id).device, value = edge.rssi.get(id);
+        if (edge.quality === "trel") return name;
+        return name + " " + (value == null ? this.t.unknown : value + " dBm");
+      });
+      return names.join(" · ") + " · " + this.t[edge.quality];
+    }
+
+    draw() {
+      const { arcs, attachments, compact, dense, extra, routers, gap, gutter } = this.plan;
+      const { nodes } = this.model;
+      const focused = this.selected || routers.reduce((best, n) =>
+        !best || n.edges.filter(e => e.issue).length > best.edges.filter(e => e.issue).length ? n : best, null)?.id;
+      const visible = dense ? arcs.filter(({ edge }) => [edge.a, edge.b].includes(focused)) : arcs;
+      const bounds = this.canvas.getBoundingClientRect();
+      const rects = new Map();
+      for (const [id, button] of this.buttons) {
+        const rect = button.getBoundingClientRect();
+        if (rect.height) rects.set(id, { x: rect.x - bounds.x, y: rect.y - bounds.y, w: rect.width, h: rect.height });
+      }
+      const paths = [];
+      // Offset the anchors on busy routers so each direction remains visible.
+      const pins = new Map(routers.map(n => [n.id, []]));
+      for (const arc of visible) for (const index of [arc.start, arc.end]) pins.get(routers[index].id).push(arc);
+      for (const ends of pins.values()) {
+        ends.sort((a, b) => a.start + a.end - b.start - b.end);
+      }
+      const anchor = (id, arc) => {
+        const box = rects.get(id), ends = pins.get(id);
+        const size = compact ? box.h : box.w;
+        const offset = (ends.indexOf(arc) - (ends.length - 1) / 2) * Math.min(12, (size - 16) / ends.length);
+        return (compact ? box.y : box.x) + size / 2 + offset;
+      };
+      const xy = (along, out) => compact ? out + " " + along : along + " " + out;
+      visible.forEach((arc, i) => {
+        const { edge, start, end, lane } = arc;
+        const left = routers[start].id, right = routers[end].id;
+        if (!rects.has(left) || !rects.has(right)) return;
+        const u = anchor(left, arc), v = anchor(right, arc), mid = (u + v) / 2;
+        const level = dense ? 7 + (gutter - 16) * (i + 1) / (visible.length + 1) : gutter - (lane + 1) * gap - 5;
+        const r = Math.min(15, (v - u) / 4, gutter - level);
+        const half = (pos, sign) => "M" + xy(pos, gutter) + " L" + xy(pos, level + r) +
+          " Q" + xy(pos, level) + " " + xy(pos + sign * r, level) + " L" + xy(mid, level);
+        paths.push([edge, left, half(u, 1), half(v, -1)]);
+      });
+      for (const [id, edge] of attachments) {
+        const box = rects.get(id);
+        if (!box) continue;
+        const y = box.y + box.h / 2;
+        paths.push([edge, id, "M" + box.x + " " + y + " h-12", "M" + (box.x - 24) + " " + y + " h12"]);
+      }
+      for (const edge of extra) {
+        if (![edge.a, edge.b].includes(this.selected)) continue;
+        const a = rects.get(edge.a), b = rects.get(edge.b);
+        if (!a || !b) continue;
+        const x = (a.x + b.x) / 2, y = (a.y + b.y + (a.h + b.h) / 2) / 2;
+        const half = p => "M" + p.x + " " + (p.y + p.h / 2) + " L" + x + " " + y;
+        paths.push([edge, edge.a, half(a), half(b)]);
+      }
+      const next = new Map();
+      for (const [edge, first, d1, d2] of paths) {
+        let line = this.lines.get(edge.key);
+        if (!line) {
+          line = svg("g");
+          line.onclick = () => {
+            const current = this.model.edges.get(edge.key);
+            const id = [current.a, current.b].includes(this.selected) ? this.selected : current.child ?? first;
+            this.select(id, current);
+          };
+        }
+        next.set(edge.key, line);
+        const lan = edge.quality === "trel";
+        const q1 = meshQuality(edge.rssi.get(first)), q2 = meshQuality(edge.rssi.get(otherEnd(edge, first)));
+        const description = this.describe(edge);
+        const signature = [d1, d2, q1, q2, description].join("|");
+        if (line.signature === signature) continue;
+        line.signature = signature;
+        line.setAttribute("class", "mesh-edge " + edge.quality);
+        line.setAttribute("aria-label", description);
+        const title = svg("title");
+        title.textContent = description;
+        const both = d1 + " " + d2;
+        line.replaceChildren(title, svg("path", { d: both, class: "mesh-outline" }));
+        if (lan) {
+          line.append(svg("path", { d: both, class: "rail" }), svg("path", { d: both, class: "gap" }));
+        } else {
+          line.append(svg("path", { d: d1, class: q1 }), svg("path", { d: d2, class: q2 }));
+        }
+        line.append(svg("path", { d: both, class: "hit" }));
+      }
+      this.lines = next;
+      reconcile(this.wires, [...next.values()]);
+    }
+  }
+
   class ThreadRssiCard extends HTMLElement {
     static getStubConfig() { return {}; }
 
@@ -163,9 +850,11 @@
 
     setConfig(config) {
       if (!Object.hasOwn(filters, config.filter ?? "all")) throw new Error("Invalid Thread RSSI filter");
-      if (["readings", "border_routers"].includes(config.mode) && (config.entity || config.filter)) {
+      if (["readings", "border_routers", "mesh"].includes(config.mode) && (config.entity || config.filter)) {
         throw new Error("This mode discovers devices automatically. Remove entity and filter.");
       }
+      this.mesh?.disconnect();
+      this.mesh = null;
       this.picker = null;
       this.graph = null;
       this.history = null;
@@ -182,35 +871,59 @@
       this.sort = "type";
       this.query = "";
       this.table = null;
-      this.sources = null;
+      this.sources = this.inputs = null;
       if (this.current) this.hass = this.current;
     }
 
+    connectedCallback() { this.mesh?.connect(); }
+
+    disconnectedCallback() { this.mesh?.disconnect(); }
+
     set hass(hass) {
-      const registryChanged = this.current?.entities !== hass.entities;
+      const registryChanged = this.current?.entities !== hass.entities ||
+        this.current?.user?.is_admin !== hass.user?.is_admin;
       this.current = hass;
       if (!this.config) return;
       const t = (this.config.language ?? hass.language)?.startsWith("de") ? de : en;
-      if (this.config.mode === "readings") {
+      if (["mesh", "readings"].includes(this.config.mode)) {
         if (this.graph) this.graph.hass = hass;
         const states = Object.values(hass.states).filter(s =>
           isNode(s) || (s.attributes.thread_rssi === "signal" && !s.attributes.restored));
         if (!registryChanged && this.t === t && this.sources?.length === states.length &&
             states.every((s, i) => s === this.sources[i])) return;
         this.sources = states;
-        this.devices = this.deviceList(states.filter(isNode));
+        const nodes = states.filter(isNode);
+        this.names = displayNames(nodes, this.aliases, t);
+        if (this.config.mode === "mesh") {
+          if (!this.mesh || this.t !== t) {
+            this.mesh?.disconnect();
+            this.t = t;
+            this.mesh = new MeshView(this);
+            if (this.isConnected) this.mesh.connect();
+          }
+          this.mesh.update(nodes);
+          return;
+        }
         if (!this.picker || this.t !== t) this.buildReadings(t);
         this.t = t;
+        this.devices = this.deviceList(nodes);
         return this.renderReadings();
       }
       const id = this.config.entity;
-      let sources = id ? [hass.states[id]].filter(Boolean) : Object.values(hass.states).filter(isNode);
+      // Resolve names against the whole mesh, even in a single-device table.
+      const selected = id && hass.states[id];
+      const scalar = id && (!selected || !isNode(selected));
+      const nodes = scalar ? [] : Object.values(hass.states).filter(isNode);
+      const inputs = scalar ? [selected] : nodes;
+      if (!registryChanged && this.t === t && this.inputs?.length === inputs.length &&
+          inputs.every((s, i) => s === this.inputs[i])) return;
+      this.inputs = inputs;
+      this.t = t;
+      this.names = displayNames(nodes, this.aliases, t);
+      let sources = id ? [selected].filter(Boolean) : nodes;
       if (this.filter === "coordinators") {
         sources = sources.filter(s => isNode(s) && filters.coordinators(s.attributes));
       }
-      if (!registryChanged && this.t === t && this.sources?.length === sources.length &&
-          sources.every((s, i) => s === this.sources[i])) return;
-      this.t = t;
       this.sources = sources;
       if (this.config.mode === "border_routers") return this.renderRouters();
       if (this.filter === "coordinators") return this.renderCoordinators();
@@ -231,7 +944,7 @@
         return;
       }
       this.rows = this.deviceList(sources).flatMap((device, i) =>
-        rowsOf(sources[i]).map(r => ({ ...r, ...device, peer: this.alias(r.peer) })));
+        rowsOf(sources[i]).map(r => ({ ...r, ...device, peer: this.names.get(r.peer_id, r.peer) })));
       // Keep focus and the user's search when a measurement changes.
       if (!this.table || this.language !== t) this.buildTable();
       this.renderRows();
@@ -255,13 +968,13 @@
         const type = a.role === "border_router" ? "border_router" :
           this.deviceTypes.get(id) ?? this.deviceTypes.get(a.device) ??
           detected.get(entities?.[id]?.device_id) ?? "other";
-        return { id, device: this.alias(a.device || a.friendly_name || id), type };
+        return { id, device: this.names.get(a.thread_rssi_id, a.device || a.friendly_name || this.t.unnamed), type };
       });
     }
 
     getCardSize() {
       if (this.config.mode === "readings") return this.graph ? 11 : 4;
-      if (this.config.mode === "border_routers") return Math.ceil(this.offsetHeight / 50) || 8;
+      if (["border_routers", "mesh"].includes(this.config.mode)) return Math.ceil(this.offsetHeight / 50) || 8;
       if (this.filter === "coordinators") return 2 + (this.sources?.length ?? 0);
       return this.table ? 3 + Math.ceil((this.table.rows.length - 1) * 0.62) : 2;
     }
@@ -300,9 +1013,7 @@
     }
 
     setOptions(select, options, value, placeholder) {
-      const entries = options.length ? options.map(([id, name, group]) =>
-        [id, options.some(([key, label]) => key !== id && label === name) ? name + " · " + id.slice(-6) : name, group])
-        : [["", placeholder]];
+      const entries = options.length ? options : [["", placeholder]];
       // Avoid interrupting an open dropdown during a background poll.
       if (entries.length !== select.length || entries.some(([id, name, group], i) =>
         select.options[i].value !== id || select.options[i].text !== name ||
@@ -332,18 +1043,18 @@
       this.chosen = this.setOptions(this.picker, names, this.chosen, t.waiting);
       const source = nodes.find(s => s.entity_id === this.chosen);
       const links = source ? this.linksFor(source, nodes) : [];
-      const peers = links.map(l => ({ ...l, peer_id: l.peer_id ?? l.peer, peer: this.alias(l.peer) }));
+      const peers = links.map(l => ({ ...l, peer_id: l.peer_id ?? l.peer, peer: this.names.get(l.peer_id, l.peer) }));
       this.chosenPeer = this.setOptions(this.neighbours, peers.sort(comparePeers).map(l => [l.peer_id, l.peer]),
         this.chosenPeer, t.empty);
       const link = links.find(l => (l.peer_id ?? l.peer) === this.chosenPeer);
       const status = source ? statusOf(source) : null;
       const tags = [];
-      if (source) tags.push(t[source.attributes.role] || source.attributes.role);
+      if (source) tags.push(roleName(source.attributes.role, t));
       if (status && status !== "ok") tags.push(t[status]);
       if (link?.parent) tags.push(t.parent);
       if (link?.child) tags.push(t.child);
       if (link?.reportedByPeer && link.warning) tags.push(t[link.warning]);
-      if (link?.next_hop_for?.length) tags.push(t.nextHop + " " + link.next_hop_for.map(n => this.alias(n)).join(", "));
+      if (link?.next_hop_for?.length) tags.push(t.nextHop + " " + this.names.targets(link).join(", "));
       this.readingStatus.replaceChildren(tags.filter(Boolean).join(" · "));
       if (link) this.readingStatus.append(indicator(link.quality, t[link.quality]), t[link.quality]);
       this.measurements.replaceChildren();
@@ -352,18 +1063,7 @@
         return this.renderHistory([], link ? t.noRadio : "");
       }
       this.measurements.hidden = false;
-      const reporter = this.current.states[link.id].attributes;
-      const directed = ["router", "border_router", "leader"].includes(reporter.role) || reporter.links.length > 1;
-      const target = link.reportedByPeer ? source.attributes : {thread_rssi_id:link.peer_id, device:link.peer};
-      const signal = metric => this.sources.find(s => {
-        const a = s.attributes;
-        if (a.thread_rssi !== "signal" || !reporter.thread_rssi_id ||
-            a.thread_rssi_id !== reporter.thread_rssi_id || a.metric !== metric) return false;
-        if (!directed) return a.peer == null;
-        return a.peer_id ? a.peer_id === target.thread_rssi_id : a.peer === target.device;
-      })?.entity_id;
-      const deviceId = signal(link.reportedByPeer ? "reverse_rssi" : "rssi");
-      const peerId = signal(link.reportedByPeer ? "rssi" : "reverse_rssi");
+      const { deviceId, peerId, directed } = this.signalIds(link, source.attributes);
       const tile = (name, value, unit, id) => {
         const item = el(id ? "button" : "div", "reading-tile", el("small", "", name),
           el("strong", "", value == null ? "–" : String(value), value == null ? "" : el("span", "", unit)));
@@ -373,10 +1073,27 @@
       const at = link.reportedByPeer ? " " + (link.child ? t.atChild : t.atNeighbour) : "";
       this.measurements.append(tile(t.atDevice, link.rssi, "dBm", deviceId),
         tile(t.atPeer, link.reverse_rssi, "dBm", peerId),
-        tile("LQI" + at, link.lqi, ""), tile(t.errorRate + at, link.error_rate, "%"));
+        tile(t.linkQuality + at, link.lqi, ""), tile(t.errorRate + at, link.error_rate, "%"));
       const entities = [{ entity: deviceId, name: t.atDevice }, { entity: peerId, name: t.atPeer }]
         .filter(item => item.entity);
       this.renderHistory(entities, !entities.length ? t.noHistory : directed ? "" : t.follows);
+    }
+
+    signalIds(link, source) {
+      const reporter = this.current.states[link.id]?.attributes;
+      if (!reporter) return {};
+      const directed = ["router", "border_router", "leader"].includes(reporter.role) || reporter.links?.length > 1;
+      const target = link.reportedByPeer ? source : { thread_rssi_id: link.peer_id, device: link.peer };
+      const signal = metric => this.sources.find(s => {
+        const a = s.attributes;
+        if (a.thread_rssi !== "signal" || !reporter.thread_rssi_id ||
+            a.thread_rssi_id !== reporter.thread_rssi_id || a.metric !== metric) return false;
+        if (!directed) return a.peer == null;
+        return a.peer_id ? a.peer_id === target.thread_rssi_id : !!source && a.peer === target.device;
+      })?.entity_id;
+      const deviceId = signal(link.reportedByPeer ? "reverse_rssi" : "rssi");
+      const peerId = signal(link.reportedByPeer ? "rssi" : "reverse_rssi");
+      return { deviceId, peerId, directed };
     }
 
     linksFor(source, nodes) {
@@ -430,16 +1147,16 @@
         const a = state.attributes;
         const down = isDown(state);
         const status = statusOf(state);
-        const name = el("span", "", el("strong", "", this.alias(a.device)));
+        const name = el("span", "", el("strong", "", this.names.get(a.thread_rssi_id, a.device)));
         if (!down) {
-          const trel = a.trel_count ? " · TREL " + a.trel_count : "";
+          const trel = a.trel_count ? " · " + t.trel + " " + a.trel_count : "";
           name.append(el("small", "", t.radio + " " + a.radio_neighbors + trel));
         }
         if (status !== "ok") name.append(el("small", status, t[status] || t.unknown));
         const lanOnly = !down && a.trel_count > 0 && a.radio_neighbors === 0;
         const value = el("span", "reading-value", lanOnly ? t.lanOnly : t.unknown);
         if (!down && Number.isFinite(a.weakest_rssi)) {
-          value.replaceChildren(el("strong", "", a.weakest_rssi + " dBm"), el("small", "", this.alias(a.weakest_peer) ?? "–"));
+          value.replaceChildren(el("strong", "", a.weakest_rssi + " dBm"), el("small", "", this.names.get(a.weakest_peer_id, a.weakest_peer) ?? "–"));
         }
         const row = el("button", "coordinator reading", name, value);
         row.onclick = () => this.moreInfo(state.entity_id);
@@ -464,13 +1181,13 @@
       const status = statusOf(state);
       const links = this.linksFor(state, this.sources)
         .sort((a, b) => this.alias(a.peer).localeCompare(this.alias(b.peer)));
-      const name = el("strong", "", this.alias(a.device ?? state.entity_id));
+      const name = el("strong", "", this.names.get(a.thread_rssi_id, a.device ?? state.entity_id));
       const badge = el("span", "router-status " + status, status === "ok" ? t.online : t[status] || t.unknown);
       const summary = el("button", "router-summary", el("span", "router-title", name, badge));
       summary.onclick = () => this.moreInfo(state.entity_id);
       if (!isDown(state) && Number.isFinite(a.weakest_rssi)) {
         summary.append(el("small", "router-min", t.minimum + " ",
-          el("b", "", a.weakest_rssi + " dBm"), a.weakest_peer ? " · " + this.alias(a.weakest_peer) : ""));
+          el("b", "", a.weakest_rssi + " dBm"), a.weakest_peer ? " · " + this.names.get(a.weakest_peer_id, a.weakest_peer) : ""));
       }
       const group = el("section", "router-group", summary);
       const children = links.filter(l => l.child);
@@ -480,7 +1197,7 @@
         if (!rows.length) continue;
         group.append(el("h3", "", label, el("span", "", String(rows.length))));
         for (const link of rows) {
-          const label = el("span", "", this.alias(link.peer));
+          const label = el("span", "", this.names.get(link.peer_id, link.peer));
           if (link.warning) label.append(el("small", "warning", t[link.warning]));
           const value = link.quality === "trel" ? t.trel :
             (link.rssi ?? "–") + " / " + (link.reverse_rssi ?? "–");
@@ -534,7 +1251,7 @@
       for (const key of ["type", "name", "weakest", "highest"]) sort.append(new Option(t[key], key));
       sort.value = this.sort;
       sort.onchange = () => { this.sort = sort.value; this.renderRows(); };
-      const headings = [t.device, t.peer, "RSSI · dBm", "LQI", t.errorRate];
+      const headings = [t.device, t.peer, t.signal + " · dBm", t.linkQuality, t.errorRate];
       this.table = el("table", "", el("thead", "", el("tr", "", ...headings.map(v => el("th", "", v)))));
       const toolbar = el("div", "toolbar", heading);
       if (this.issueToggle) toolbar.append(this.issueToggle);
@@ -546,7 +1263,7 @@
       const t = this.t;
       const query = this.query.trim().toLowerCase();
       const matches = this.rows.filter(filters[this.filter]).filter(r =>
-        [r.device, r.peer, ...(r.next_hop_for ?? []).map(name => this.alias(name))]
+        [r.device, r.peer, ...this.names.targets(r)]
           .some(name => name?.toLowerCase().includes(query)));
       const affected = matches.filter(issue);
       if (this.issueToggle) {
@@ -631,7 +1348,7 @@
       const peer = el("div", "", name);
       if (r.parent === true) peer.append(el("small", "parent", t.parent));
       if (Array.isArray(r.next_hop_for) && r.next_hop_for.length) {
-        const destinations = r.next_hop_for.map(name => this.alias(name)).join(", ");
+        const destinations = this.names.targets(r).join(", ");
         const hint = el("small", "route", t.nextHop + " " + destinations);
         hint.title = t.routeHint;
         peer.append(hint);
@@ -644,7 +1361,7 @@
       } else {
         const value = (label, text) => el("td", "value", el("small", "", label), text);
         row.append(value("dBm", (r.rssi ?? "–") + " / " + (r.reverse_rssi ?? "–")),
-          value("LQI", r.lqi ?? "–"), value(t.errorRate, r.error_rate == null ? "–" : r.error_rate + "%"));
+          value(t.linkQuality, r.lqi ?? "–"), value(t.errorRate, r.error_rate == null ? "–" : r.error_rate + "%"));
       }
       return row;
     }
@@ -689,7 +1406,7 @@
     th:first-child { padding-left:18px; }
     th:last-child, td:last-child { padding-right:18px; }
     th:nth-child(3) { width:120px; }
-    th:nth-child(4) { width:48px; }
+    th:nth-child(4) { width:96px; }
     th:nth-child(5) { width:72px; }
     th:nth-child(n+3), .value, .lan { text-align:right; font-variant-numeric:tabular-nums; }
     .source { color:inherit; font-size:inherit; text-align:left; }
@@ -731,6 +1448,105 @@
       padding:9px 16px; gap:10px; border-top:1px solid var(--line); overflow-wrap:anywhere; }
     .coordinator strong { font-weight:550; }
     .reading-value { text-align:right; font-variant-numeric:tabular-nums; }
+    .mesh { --paper:var(--ha-card-background,var(--card-background-color,#fff));
+      --lan:var(--info-color,#399adb); line-height:1.35; }
+    .mesh [hidden] { display:none !important; }
+    .mesh small:empty, .mesh .history:empty { display:none; }
+    .mesh button { min-height:44px; }
+    .mesh .toolbar { padding-top:10px; }
+    .mesh .legend { padding-top:7px; border-bottom:1px solid var(--line); gap:6px 16px; }
+    .mesh-lan { display:inline-flex; gap:5px; align-items:center; }
+    .mesh-lan i, .mesh .missing i { width:20px; border-top:2px dashed var(--muted); }
+    .mesh-lan i { border-top:5px double var(--lan); }
+    .mesh-canvas { position:relative; }
+    .mesh-frame { margin:16px; }
+    .mesh-frame.docked { display:grid; gap:12px; grid-template-columns:repeat(var(--columns), minmax(0,1fr)); }
+    .docked .mesh-canvas { grid-area:1 / 1 / 2 / -1; align-self:start; }
+    .docked .mesh-inspector { grid-row:1; border:1px solid var(--line); border-radius:12px; align-self:start; position:relative; }
+    .mesh-frame:not(.docked) .mesh-inspector { margin:16px -16px -12px; }
+    .mesh-grid { display:grid; grid-template-columns:repeat(var(--columns),minmax(0,1fr));
+      padding-top:var(--gutter); gap:12px; }
+    .mesh-group { min-width:0; }
+    .mesh-node { display:flex; align-items:center; text-align:left; width:100%; gap:7px;
+      height:54px; padding:6px 8px; border-radius:10px; background:var(--wash); position:relative; }
+    .mesh-node.hub { height:74px; gap:9px; border:1px solid var(--line); background:var(--paper); }
+    .mesh-node.border { background:color-mix(in srgb,var(--accent) 6%,var(--paper));
+      border-color:color-mix(in srgb,var(--accent) 38%,var(--line)); }
+    .mesh-node.offline { border:1px dashed var(--muted); color:var(--muted); }
+    .mesh-node.flag::after, .mesh-toggle.flag[aria-expanded=false]::before { content:""; position:absolute;
+      top:5px; right:6px; width:6px; height:6px; border-radius:50%; background:var(--warning-color,#ba7207); }
+    .mesh-node.offline::after { background:var(--muted); }
+    .mesh-node.uncertain::before { content:""; position:absolute; left:-6px; width:7px; height:7px;
+      background:var(--paper); border:2px solid var(--muted); border-radius:50%; z-index:2; }
+    .mesh-node ha-icon, .mesh-toggle ha-icon, .mesh-inspector ha-icon {
+      display:inline-flex; --mdc-icon-size:17px; width:17px; height:17px; flex:none; }
+    .mesh-node ha-icon { color:var(--muted); }
+    .hub ha-icon { --mdc-icon-size:22px; width:22px; height:22px; color:inherit; }
+    .border ha-icon { color:var(--accent); }
+    .mesh-label { min-width:0; width:100%; }
+    .node-name { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;
+      font-size:12px; font-weight:500; overflow-wrap:anywhere; }
+    .hub .node-name { font-size:14px; font-weight:600; }
+    .mesh-label small { font-size:11px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .mesh-label:has(small:not(:empty)) .node-name { -webkit-line-clamp:1; }
+    .hub .mesh-label:has(small:not(:empty)) .node-name { -webkit-line-clamp:2; }
+    .mesh-node[aria-pressed=true], .mesh-peer[aria-pressed=true] {
+      background:color-mix(in srgb,var(--accent) 13%,var(--paper)); box-shadow:inset 0 0 0 2px var(--accent); }
+    .mesh-node:hover, .mesh-toggle:hover, .mesh-inspector button:hover { background:color-mix(in srgb,var(--accent) 9%,var(--paper)); }
+    .mesh-toggle { position:relative; display:flex; align-items:center; gap:4px; padding:0 6px;
+      font-size:12px; width:100%; border-radius:8px; color:var(--muted); }
+    .mesh-toggle .signal { transform:scale(.8); }
+    .mesh-toggle ha-icon { margin-left:auto; }
+    .mesh-children { display:grid; gap:6px; padding-left:31px; position:relative; }
+    .mesh-children::before { content:""; position:absolute; left:6px; border-left:2px solid var(--line); top:-4px; bottom:26px; }
+    .mesh-unassigned { border-top:1px solid var(--line); margin-top:16px; padding-top:14px; color:var(--muted); }
+    .mesh-loose { margin-top:10px; display:grid; grid-template-columns:repeat(auto-fit,minmax(min(158px,100%),1fr)); gap:8px; }
+    .compact .mesh-grid { padding:0 0 0 var(--gutter); grid-template-columns:minmax(0,1fr); gap:8px; }
+    .compact .mesh-node.hub { height:64px; }
+    .compact .mesh-toggle { min-height:44px; }
+    .mesh-wires { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; overflow:visible; }
+    .mesh-edge { cursor:pointer; }
+    .mesh-edge path { stroke:currentColor; stroke-width:3; fill:none; }
+    .mesh-edge .unknown { stroke:var(--muted); stroke-dasharray:4 3; }
+    .mesh-edge .mesh-outline { stroke:var(--paper); stroke-width:8; }
+    .mesh-edge.trel { color:var(--lan); }
+    .mesh-edge .rail { stroke-width:5; }
+    .mesh-edge .gap { stroke:var(--paper); stroke-width:1.5; }
+    .mesh-edge .hit { stroke:transparent; stroke-width:15; pointer-events:stroke; }
+    .mesh-edge.lit path:not(.hit,.gap,.mesh-outline), .mesh-edge:hover path:not(.hit,.gap,.mesh-outline) { stroke-width:5; }
+    .mesh-node.muted { opacity:.48; }
+    .mesh-edge.muted { opacity:.20; }
+    .mesh-edge:hover { opacity:1; }
+    .mesh-note { font-size:12px; color:var(--muted); padding:0 16px 14px; }
+    .mesh-inspector { padding:12px 16px; border-top:1px solid var(--line); overflow-wrap:anywhere; }
+    .mesh-heading, .mesh-peers, .mesh-actions, .mesh-inspector button, .mesh-hint {
+      display:flex; align-items:center; gap:8px; }
+    .mesh-heading { font-size:16px; }
+    .mesh-heading > div { flex:1; min-width:0; }
+    .mesh-heading .mesh-open { display:flex; align-items:center; justify-content:center; gap:6px; min-height:44px;
+      color:var(--accent); text-decoration:none; padding:6px; border-radius:9px; font-size:13px; max-width:42%; }
+    .mesh-heading a:hover { background:var(--wash); }
+    .mesh-heading a:focus-visible { outline:2px solid var(--accent); }
+    .mesh-peers, .mesh-actions { flex-wrap:wrap; gap:6px; }
+    .mesh-peers:not(:empty), .mesh-actions:not(:empty) { margin-top:10px; }
+    .mesh-inspector button { font-size:13px; border-radius:9px; padding:6px 10px; text-align:left; }
+    .mesh-close { width:44px; flex:none; justify-content:center; }
+    .mesh-peer { border:1px solid var(--line); }
+    .mesh-actions button { color:var(--accent); background:var(--wash); }
+    .mesh-detail:not(:empty) { margin-top:12px; }
+    .mesh-metrics { display:grid; grid-template-columns:minmax(0,1fr) max-content max-content max-content;
+      align-items:center; gap:0 18px; text-align:right; font-variant-numeric:tabular-nums; max-width:620px; }
+    .mesh-metrics > :nth-child(4n+1) { text-align:left; }
+    .mesh-metrics > span { padding:7px 0; }
+    .mesh-metrics button { justify-content:end; padding:0; font-size:14px; text-decoration:underline dotted; }
+    .mesh-caption, .mesh-hint { color:var(--muted); font-size:13px; margin-top:6px; }
+    @container (max-width:500px) {
+      .mesh-frame { margin:12px; }
+      .mesh-frame:not(.docked) .mesh-inspector { margin-inline:-12px; }
+      .mesh-metrics { column-gap:9px; font-size:13px; }
+      .mesh-metrics small { font-size:11px; max-width:60px; justify-self:end; }
+      .mesh-metrics small:first-child { justify-self:start; }
+    }
     .router-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,324px),1fr));
       align-items:start; gap:12px; padding:0 16px 16px; }
     .router-group { border:1px solid var(--line); border-radius:12px; overflow:hidden; }
