@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta charset="utf-8">
+<title>Thread RSSI card · Synthetic data</title>
+<style>
+  body { margin:0; padding:16px; font:14px/1.35 system-ui,sans-serif; background:#f3f6f9; --card-background-color:#fff; }
+  body.dark { background:#15191e; color-scheme:dark; --primary-text-color:#f7f9fa; --secondary-text-color:#b7c2ce;
+    --divider-color:#3a4651; --primary-color:#7dd5eb; --card-background-color:#242b33; --success-color:#4bc697; }
+  thread-rssi-card { max-width:860px; margin:auto; }
+</style>
+<thread-rssi-card></thread-rssi-card>
+<script src="../custom_components/thread_rssi/thread-rssi-card.js"></script>
+<script>
+  const params = new URLSearchParams(location.search);
+  const mode = params.get("case");
+  if (params.get("theme") === "dark") document.body.className = "dark";
+  const states = {};
+  function node(id, device, role, links = [], status = "ok") {
+    const entity_id = "sensor." + id;
+    states[entity_id] = { entity_id, state: status, attributes: {
+      thread_rssi: "node", device, role, status, links, role_cached: status === "timeout",
+    }};
+  }
+  function link(peer, peer_role, quality, rssi, reverse_rssi, lqi, error_rate) {
+    return { peer, peer_role, quality, rssi, reverse_rssi, lqi, error_rate };
+  }
+  node("desk", "Desk lamp", "router", [
+    link("Gallery hub", "border_router", "good", -48, -54, 3, 0),
+    link("Hall switch", "router", "poor", -89, -86, 1, 16),
+  ]);
+  node("blinds", "Window shades", "sleepy", [link("Desk lamp", "router", "fair", -70, -82, 3, 7)]);
+  node("gallery", "Gallery hub", "border_router", [
+    link("Desk lamp", "router", "good", -54, -48, 3),
+    link("Studio hub", "border_router", "trel"),
+  ]);
+  node("hall", "Hall switch", "router", [link("Desk lamp", "router", "poor", -86, -89, 1, 9)]);
+  node("door", "Door sensor", "sleepy", [link("Studio hub", "border_router", "good", -65, null, 3, 2)]);
+  node("studio", "Studio hub", "border_router", [], "unmeasured");
+  Object.assign(states["sensor.gallery"].attributes, {
+    radio_neighbors: 1, weakest_rssi: -54, weakest_peer: "Desk lamp", trel_count: 1,
+  });
+  Object.assign(states["sensor.studio"].attributes, {
+    radio_neighbors: 1, weakest_rssi: -65, weakest_peer: "Door sensor", trel_count: 1,
+  });
+  node("plant", "Plant sensor", "sleepy", [], "timeout");
+  node("patio", "Patio socket", "router", [], "offline");
+  if (mode === "edge") {
+    for (const status of ["stale", "error"]) {
+      node("hub_" + status, "Hub " + status, "border_router", [], status);
+      states["sensor.hub_" + status].attributes.radio_neighbors = 0;
+    }
+    node("example", "<img src=x onerror=alert(1)>", "end_device", [
+      link("VeryLongUnbrokenDeviceNameThatNeedsToWrapInsideANarrowColumn", "unknown", "unknown", null, null, 0, 0),
+    ]);
+    ["stale", "error", "empty", "not_polled"].forEach(s => node(s, s, "unknown", [], s));
+  }
+  if (mode === "offline") Object.values(states).forEach(s => s.state = "unavailable");
+  states["sensor.dbm"] = { entity_id: "sensor.dbm", state: "-65", attributes: {
+    friendly_name: "Door sensor · Received signal", unit_of_measurement: "dBm",
+  }};
+  const card = document.querySelector("thread-rssi-card");
+  card.setConfig({filter: params.get("filter") || "all", entity: { node: "sensor.desk", metric: "sensor.dbm", missing: "sensor.missing" }[mode]});
+  card.hass = { language: params.get("lang") || "en", states: mode === "empty" ? {} : states };
+  card.addEventListener("hass-more-info", e => document.body.dataset.lastEntity = e.detail.entityId);
+  card.shadowRoot.querySelector("ha-card").style.cssText = "background:var(--card-background-color);border-radius:16px;box-shadow:0 2px 6px #0001";
+</script>
+<script>
+  // Open card.html?test in any browser. The assertions use the same fixture as the visual preview.
+  if (params.has("test")) {
+    function check(ok, label) {
+      if (!ok) throw new Error(label);
+    }
+    const root = card.shadowRoot;
+    const find = selector => root.querySelector(selector);
+    const count = () => root.querySelectorAll("tr.reading").length;
+    const first = find(".device");
+    check(count() === 10 && root.textContent.includes("0%"), "Rows and zero error rate");
+    card.hass = { language:"en", states: { ...states, unrelated: { attributes:{} } } };
+    check(first === find(".device"), "Unrelated updates do not rebuild the table");
+    first.click();
+    check(document.body.dataset.lastEntity === "sensor.desk", "More info");
+    find("[data-filter=border_routers]").click();
+    check(count() === 5 && root.textContent.includes("LAN · TREL"), "Both directions and TREL");
+    find("[data-filter=issues]").click();
+    check(count() === 5 && root.textContent.includes("Timeout"), "Issue filter");
+    find("[data-filter=all]").click();
+    find("select").value = "weakest";
+    find("select").dispatchEvent(new Event("change"));
+    check(find(".reading").querySelector(".poor"), "Sorting");
+    find("input").value = "Gallery";
+    find("input").dispatchEvent(new Event("input"));
+    check(count() === 3, "Search neighbours");
+    card.setConfig({title:"Changed title",filter:"sleepy"});
+    check(find("h2").textContent === "Changed title" && find("[data-filter=sleepy]"), "Reconfigure title and tabs");
+    card.setConfig({filter:"coordinators"});
+    check(!find(".tabs") && root.querySelectorAll(".coordinator").length === 2, "Border routers only");
+    check(root.textContent.includes("Radio neighbours 1 · TREL 1") && root.textContent.includes("-65 dBm") &&
+      root.textContent.includes("Door sensor") && root.textContent.includes("Local table not measured"), "Incoming links on unmeasured router");
+    card.hass = { language:"en", states: { "sensor.studio": {...states["sensor.studio"], state:"unavailable"} } };
+    check(!root.textContent.includes("-65 dBm") && root.textContent.includes("Source unavailable"), "No stale summary");
+    node("example", "<img src=x>", "sleepy", [], "not_polled");
+    card.setConfig({title:"<img src=y>"});
+    card.hass = { language:"de", states };
+    check(!find("img") && root.textContent.includes("Nicht abgefragt"), "Escaping and German");
+    card.setConfig({entity:"sensor.desk"});
+    check(count() === 2, "Single device");
+    card.hass = { language:"en", states: { "sensor.desk": { ...states["sensor.desk"], state:"unavailable" } } };
+    check(count() === 1 && !find(".value"), "Drop stale values");
+    card.setConfig({entity:"sensor.dbm"});
+    card.hass = { language:"en", states };
+    check(find(".metric strong").textContent === "-65 dBm", "Metric");
+    document.body.dataset.tests = "passed";
+    document.title = "Passed";
+  }
+</script>
+</html>

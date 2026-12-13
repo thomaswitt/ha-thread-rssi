@@ -1,0 +1,96 @@
+# Thread RSSI for Home Assistant
+
+Which router is a sensor using? Can that router hear the sensor as well as the sensor hears it? Thread RSSI reads live Matter neighbor tables and turns each side of a link into a Home Assistant sensor. The included dashboard card shows the whole network, one device, or just the border routers.
+
+![A sample network with radio links, a LAN link, an offline device and a timed-out sensor](https://raw.githubusercontent.com/thomaswitt/ha-thread-rssi/main/examples/dashboard.png)
+
+*Example with fictional devices. The card switches to stacked readings on small screens and follows the Home Assistant theme and language (English or German).*
+
+## Install
+
+You need Home Assistant 2026.11 or later and the built-in [Matter integration](https://www.home-assistant.io/integrations/matter/) with Matter-over-Thread devices. Add your [OpenThread Border Routers](https://www.home-assistant.io/integrations/otbr/) to Home Assistant for named border routers. Other Thread neighbors may appear as an extended address.
+
+<!-- HACS: disable -->
+[![Open the repository in the Marketplace](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=thomaswitt&repository=ha-thread-rssi&category=integration)
+
+In **Settings → Marketplace**, use **Add from link** with `https://github.com/thomaswitt/ha-thread-rssi`. Select **Integration** if prompted and install. Adding by link requires a GitHub connection in the Marketplace. Follow any restart prompt.
+
+<!-- HACS: enable -->
+[![Start setup](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=thread_rssi)
+
+1. In **Settings → Devices & services → Add integration**, select **Thread RSSI**.
+2. Choose a polling interval. The default is 10 minutes, adjustable from 5 to 60 minutes. Frequent live reads can shorten battery life.
+3. Reload the browser, then add **Thread RSSI** to a dashboard. The integration loads the card automatically. No separate card download, resource entry, or token is needed.
+
+## Dashboard
+
+Paste the [example dashboard](examples/dashboard.yaml) into the raw configuration editor of a **new** dashboard. It discovers your sensors automatically. For a single card, use the manual card editor.
+
+```yaml
+type: custom:thread-rssi-card
+title: Thread network
+filter: all
+```
+
+| `filter` | What you see |
+| --- | --- |
+| `all` | Searchable table, sortable by name, weakest signal or error rate |
+| `coordinators` | Only border routers, with their observed neighbor counts and weakest measured link |
+| `border_routers` | All links with a border router on either end |
+| `issues` | Weak or marginal links, failed or skipped reads, stale data and offline devices |
+| `routers` | Routers and leaders |
+| `sleepy` | Sleepy end devices |
+
+Use `entity` with a **Thread status** sensor for one device or with an individual measurement for a single large value. Tap a row to open the corresponding sensor. For example, replace these example IDs with the ones from your device page.
+
+```yaml
+type: custom:thread-rssi-card
+entity: sensor.test_shade_thread_status
+```
+
+```yaml
+type: custom:thread-rssi-card
+title: Window shades
+entity: sensor.test_shade_thread_rssi_at_device
+```
+
+Native cards, history and automations can use the same sensors.
+
+```yaml
+type: history-graph
+hours_to_show: 24
+entities:
+  - entity: sensor.test_shade_thread_rssi_at_device
+    name: At the shade
+  - entity: sensor.test_shade_thread_rssi_at_neighbor
+    name: At the parent
+```
+
+## Read the numbers
+
+- **RSSI** is shown in dBm as *at device / at neighbor*. For `−62 / −80`, the device hears its neighbor at −62 dBm. The neighbor hears the device at −80 dBm. A dash means that direction was not measured. The integration uses average RSSI, falling back to last RSSI when needed.
+- **Color** uses the weaker measured direction. Green starts at −75 dBm, amber covers −76 through −85 dBm, and red is below −85 dBm. A single green reading leaves the other direction unknown. These are display thresholds.
+- **LQI** is the device's inbound link quality (0–3). **Errors** is the frame error percentage reported by the device. Missing readings stay unknown. Zero is a valid measurement.
+- **TREL** carries traffic over the LAN. Its frames can distort OpenThread's RSSI averages. Known TREL links show LAN with radio measurements suppressed.
+- **Observed neighbors** count unique peers per border router, including reports by other devices. The weakest signal uses all measured directions. The link count for the table counts directed rows, so two routers may show each other twice.
+
+## Coverage and behavior
+
+Thread RSSI uses Home Assistant's existing Matter client to read the routing role and neighbor table (`0/53/1` and `0/53/7`) together. Each poll allows up to eight concurrent reads, 10 seconds per device and 35 seconds in total. A slow device does not invalidate other replies. A skipped device gets priority next time. Use **Home Assistant → Update entity** on `sensor.thread_rssi_links` for an occasional manual refresh.
+
+- A device has status and role sensors. End devices also have a neighbor, two RSSI sensors, LQI, frame error rate and link quality. These follow the parent when it changes. Routers have separate sensors per peer. Missing links become unavailable, retaining their registry entries for reuse.
+- Border routers also have observed radio neighbor count, TREL count, weakest RSSI and weakest peer sensors. Without their own table, they can still be identified from other devices' reports. **Local table not measured** describes this limitation.
+- `offline` comes from Matter Server. `timeout` means a device didn't answer in time, `error` indicates a failed read, `empty` means no visible neighbor was reported, and `not_polled` means the poll budget ran out. `source_down` means the Matter integration was unavailable. The card marks cached roles. Old signal values are never used as fresh replies.
+- The [optional local exporter](tools/README.md) supplies one Docker-based OpenThread border router's own neighbor table and TREL flags. Only use it on a compatible host. It checks transports before exporting, and the integration rejects expired snapshots. The standard installation uses no shell commands or Docker access.
+- The integration reads local data only. It relies on the built-in Matter and OTBR integrations' runtime interfaces, which may change between Home Assistant releases. Keep device names, network addresses and snapshots private when sharing diagnostics.
+
+## Development
+
+```sh
+python3 -Im unittest discover -s tests -v
+node --check custom_components/thread_rssi/thread-rssi-card.js
+docker run --rm --network none -v "$PWD:/repo:ro" --entrypoint python \
+  ghcr.io/home-assistant/home-assistant:2026.12.2 /repo/tests/ha_smoke.py
+```
+
+Open `tests/card.html` in a browser to preview the card. Append `?test` for interaction tests, or `?theme=dark&lang=de&filter=coordinators` to preview a localized dashboard. All fixtures and the screenshot use synthetic data.

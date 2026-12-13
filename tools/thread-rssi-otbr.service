@@ -1,0 +1,13 @@
+[Unit]
+Description=Export local OpenThread neighbor observations
+After=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/config
+ExecStart=/usr/bin/python3 -I /usr/local/sbin/thread-rssi-otbr
+TimeoutStartSec=20
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=full
+PrivateTmp=yes

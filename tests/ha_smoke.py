@@ -1,0 +1,226 @@
+"""Exercise the installed integration in HA Core with synthetic Matter and OTBR hardware."""
+
+import asyncio
+import json
+import time
+from base64 import b64encode
+from pathlib import Path
+from shutil import copytree
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
+
+from aiohttp import ClientSession
+from homeassistant import bootstrap, loader
+from homeassistant.components.frontend import DATA_EXTRA_MODULE_URL
+from homeassistant.components.matter.helpers import get_node_device_identifier
+from homeassistant.config_entries import SOURCE_IGNORE, ConfigEntry, ConfigEntryState
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
+
+DOMAIN = "thread_rssi"
+ROOT = Path(__file__).resolve().parents[1]
+
+
+async def exercise(hass):
+    router = bytes.fromhex("fedcba9876543210")
+    device = SimpleNamespace(
+        node_id=42,
+        available=True,
+        node_data=SimpleNamespace(
+            attributes={
+                "0/51/0": [{"7": 4, "4": b64encode(b"abcdefgh").decode()}],
+                "0/53/1": 5,  # Cached role must lose to the live reading.
+            }
+        ),
+    )
+    neighbor = {"0": int.from_bytes(router, "big"), "5": 3, "6": -64, "8": 0, "13": False}
+    read = AsyncMock(return_value={"0/53/1": 2, "0/53/7": [neighbor]})
+    client = SimpleNamespace(
+        get_nodes=lambda: [device],
+        read_attribute=read,
+        server_info=SimpleNamespace(compressed_fabric_id=1),
+    )
+    entries = hass.config_entries
+    matter = ConfigEntry(
+        domain="matter",
+        title="Example",
+        source=SOURCE_IGNORE,
+        version=1,
+        minor_version=1,
+        data={},
+        options={},
+        unique_id=None,
+        discovery_keys={},
+        subentries_data=(),
+    )
+    await entries.async_add(matter)
+    matter.runtime_data = SimpleNamespace(adapter=SimpleNamespace(matter_client=client))
+    registry = dr.async_get(hass)
+    record = registry.async_get_or_create(
+        config_entry_id=matter.entry_id,
+        identifiers={get_node_device_identifier(client.server_info, device.node_id)},
+        name="Example model",
+    )
+    registry.async_update_device(record.id, name_by_user="Test shade")
+    otbr = SimpleNamespace(
+        entry_id="test-otbr",
+        state=ConfigEntryState.LOADED,
+        title="Example router",
+        runtime_data=SimpleNamespace(get_extended_address=AsyncMock(return_value=router)),
+    )
+    loaded = entries.async_loaded_entries
+
+    sources_by_domain = {"matter": [matter]}
+    configured = entries.async_entries
+
+    def configured_sources(domain=None, *args, **kwargs):
+        if domain == "otbr":
+            return [otbr]
+        return configured(domain, *args, **kwargs)
+
+    def sources(domain):
+        return sources_by_domain.get(domain, loaded(domain))
+
+    def signal():
+        return {
+            s.entity_id: s.state
+            for s in hass.states.async_all("sensor")
+            if s.attributes.get("unit_of_measurement") == "dBm"
+        }
+
+    absent = await entries.flow.async_init(DOMAIN, context={"source": "user"})
+    assert absent["reason"] == "matter_required", absent
+
+    with (
+        patch.object(entries, "async_loaded_entries", sources),
+        patch.object(entries, "async_entries", configured_sources),
+    ):
+        flow = await entries.flow.async_init(DOMAIN, context={"source": "user"})
+        assert flow["type"] == "form", flow
+        result = await entries.flow.async_configure(flow["flow_id"], {"interval": 10})
+        assert result["type"] == "create_entry", result
+        await hass.async_block_till_done()
+        entry = result["result"]
+        assert entry.state is ConfigEntryState.LOADED, entry
+
+        (node,) = [
+            s
+            for s in hass.states.async_all("sensor")
+            if s.attributes.get("thread_rssi") == "node" and s.attributes["role"] == "sleepy"
+        ]
+        assert node.attributes["device"] == "Test shade"
+        sensors = er.async_entries_for_device(er.async_get(hass), record.id)
+        states = {hass.states.get(sensor.entity_id).state for sensor in sensors}
+        assert {"-64", "3", "0", "good", "ok", "sleepy", "Example router"} <= states, states
+        (link,) = node.attributes["links"]
+        assert link["peer"] == "Example router" and link["peer_role"] == "border_router"
+        assert link["rssi"] == -64 and link["reverse_rssi"] is None
+        assert link["lqi"] == 3 and link["error_rate"] == 0
+        signals = signal()
+        assert "-64" in signals.values(), signals
+        read.assert_awaited_with(42, ["0/53/1", "0/53/7"])
+        otbr.state = ConfigEntryState.SETUP_RETRY
+        await entry.runtime_data.async_refresh()
+        assert hass.states.get(node.entity_id).attributes["links"][0]["peer"] == "Example router"
+        otbr.state = ConfigEntryState.LOADED
+        duplicate = await entries.flow.async_init(DOMAIN, context={"source": "user"})
+        assert duplicate["reason"] == "already_configured", duplicate
+
+        (module,) = [url for url in hass.data[DATA_EXTRA_MODULE_URL].urls if "thread" in url]
+        async with (
+            ClientSession() as session,
+            session.get(f"http://127.0.0.1:{hass.config.api.port}{module}") as response,
+        ):
+            assert response.status == 200 and "thread-rssi-card" in await response.text()
+
+        # A local OTBR observation supplies the reverse value. Expiry withdraws it.
+        path = Path(hass.config.path("thread_rssi_otbr.json"))
+        snapshot = {
+            "ext": router.hex(),
+            "timestamp": int(time.time()),
+            "neighbors": [
+                {"ext": b"abcdefgh".hex(), "router": False, "avg": -82, "lqi": 2, "trel": False},
+                {"ext": "0000000000000003", "router": True, "avg": None, "lqi": None, "trel": True},
+            ],
+        }
+        path.write_text(json.dumps(snapshot))
+        path.chmod(0o600)
+        await entry.runtime_data.async_refresh()
+        await hass.async_block_till_done()
+        assert "-82" in signal().values()
+        assert hass.states.get(node.entity_id).attributes["links"][0]["quality"] == "fair"
+        hub = next(
+            s
+            for s in hass.states.async_all("sensor")
+            if s.attributes.get("role") == "border_router"
+        )
+        assert hub.attributes["radio_neighbors"] == 1 and hub.attributes["trel_count"] == 1
+        assert hub.attributes["weakest_rssi"] == -82
+        read.side_effect = TimeoutError
+        await entry.runtime_data.async_refresh()
+        assert hass.states.get(hub.entity_id).attributes["weakest_rssi"] == -82
+        read.side_effect = None
+        snapshot["timestamp"] -= 300
+        path.write_text(json.dumps(snapshot))
+        await entry.runtime_data.async_refresh()
+        assert "-82" not in signal().values()
+        assert hass.states.get(hub.entity_id).state == "stale"
+        path.unlink()
+
+        # Parent changes must keep the original device's sensor IDs.
+        neighbor["0"] = 19
+        neighbor["6"] = -73
+        await entry.runtime_data.async_refresh()
+        assert all(
+            signal()[key] == "-73"
+            for key in signals
+            if "test_shade" in key and signals[key] == "-64"
+        )
+        neighbor["0"] = int.from_bytes(router, "big")
+        neighbor["6"] = -64
+
+        sources_by_domain["matter"] = []
+        await entry.runtime_data.async_refresh()
+        missing = hass.states.get(node.entity_id)
+        assert missing.state == "source_down" and not missing.attributes["links"]
+        assert all(value == "unavailable" for value in signal().values())
+        sources_by_domain["matter"] = [matter]
+        read.side_effect = TimeoutError
+        await entry.runtime_data.async_refresh()
+        missing = hass.states.get(node.entity_id)
+        assert missing.attributes["status"] == "timeout" and not missing.attributes["links"]
+        assert "-64" not in signal().values()
+
+        read.side_effect = None
+        options = await entries.options.async_init(entry.entry_id)
+        changed = await entries.options.async_configure(options["flow_id"], {"interval": 15})
+        assert changed["type"] == "create_entry", changed
+        await hass.async_block_till_done()
+        assert entry.state is ConfigEntryState.LOADED
+        assert entry.runtime_data.update_interval.total_seconds() == 15 * 60
+        assert signal() == signals
+        assert hass.states.get(node.entity_id).attributes["status"] == "ok"
+        assert await entries.async_unload(entry.entry_id)
+        assert entry.state is ConfigEntryState.NOT_LOADED
+        assert module not in hass.data[DATA_EXTRA_MODULE_URL].urls
+
+
+async def main():
+    with TemporaryDirectory() as config:
+        copytree(ROOT / "custom_components" / DOMAIN, Path(config) / "custom_components" / DOMAIN)
+        hass = HomeAssistant(config)
+        loader.async_setup(hass)
+        hass.config.skip_pip = True
+        try:
+            assert await bootstrap.async_from_config_dict({"frontend": {}}, hass)
+            await hass.async_start()
+            await exercise(hass)
+        finally:
+            await hass.async_stop(force=True)
+    print("Home Assistant smoke test passed")
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

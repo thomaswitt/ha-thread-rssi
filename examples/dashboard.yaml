@@ -1,0 +1,46 @@
+title: Thread RSSI
+views:
+  - title: Network
+    path: network
+    type: sections
+    max_columns: 3
+    sections:
+      - type: grid
+        column_span: 3
+        cards:
+          - type: custom:thread-rssi-card
+            grid_options:
+              columns: full
+              rows: auto
+  - title: Border routers
+    path: border-routers
+    type: sections
+    max_columns: 3
+    sections:
+      - type: grid
+        cards:
+          - type: custom:thread-rssi-card
+            filter: coordinators
+      - type: grid
+        column_span: 2
+        cards:
+          - type: custom:thread-rssi-card
+            filter: border_routers
+            title: Border router links
+            grid_options:
+              columns: full
+              rows: auto
+  - title: Issues
+    path: issues
+    type: sections
+    max_columns: 3
+    sections:
+      - type: grid
+        column_span: 3
+        cards:
+          - type: custom:thread-rssi-card
+            filter: issues
+            title: Links to check
+            grid_options:
+              columns: full
+              rows: auto

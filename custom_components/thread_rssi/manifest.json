@@ -1,0 +1,27 @@
+{
+  "domain": "thread_rssi",
+  "name": "Thread RSSI",
+  "after_dependencies": [
+    "otbr"
+  ],
+  "categories": [
+    "hubs_protocols.wireless_protocols"
+  ],
+  "codeowners": [
+    "@thomaswitt"
+  ],
+  "config_flow": true,
+  "connectivity": [
+    "matter"
+  ],
+  "dependencies": [
+    "frontend",
+    "http",
+    "matter"
+  ],
+  "documentation": "https://github.com/thomaswitt/ha-thread-rssi",
+  "integration_type": "service",
+  "iot_class": "local_polling",
+  "issue_tracker": "https://github.com/thomaswitt/ha-thread-rssi/issues",
+  "version": "1.0.0"
+}

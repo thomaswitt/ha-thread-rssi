@@ -1,0 +1,81 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "description": "Liest Rolle und Nachbartabelle der Matter-over-Thread-Geräte im angegebenen Abstand. Häufigere Abfragen können die Batterielaufzeit verkürzen.",
+        "data": {
+          "interval": "Abfrageintervall"
+        }
+      }
+    },
+    "abort": {
+      "already_configured": "Thread RSSI ist bereits eingerichtet.",
+      "matter_required": "Richte zuerst die Matter-Integration ein und warte, bis sie geladen ist."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "description": "Liest Rolle und Nachbartabelle der Matter-over-Thread-Geräte im angegebenen Abstand. Häufigere Abfragen können die Batterielaufzeit verkürzen.",
+        "data": {
+          "interval": "Abfrageintervall"
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "status": {
+        "name": "Thread-Status"
+      },
+      "role": {
+        "name": "Thread-Rolle"
+      },
+      "peer": {
+        "name": "Thread-Nachbar"
+      },
+      "rssi": {
+        "name": "Thread RSSI am Gerät"
+      },
+      "link_rssi": {
+        "name": "Thread RSSI am Gerät · {peer}"
+      },
+      "reverse_rssi": {
+        "name": "Thread RSSI am Nachbarn"
+      },
+      "link_reverse_rssi": {
+        "name": "Thread RSSI am Nachbarn · {peer}"
+      },
+      "quality": {
+        "name": "Thread-Verbindungsqualität"
+      },
+      "link_quality": {
+        "name": "Thread-Verbindungsqualität · {peer}"
+      },
+      "error_rate": {
+        "name": "Thread-Fehlerrate"
+      },
+      "link_error_rate": {
+        "name": "Thread-Fehlerrate · {peer}"
+      },
+      "lqi": {
+        "name": "Thread LQI"
+      },
+      "link_lqi": {
+        "name": "Thread LQI · {peer}"
+      },
+      "radio_neighbors": {
+        "name": "Thread-Funknachbarn"
+      },
+      "weakest_rssi": {
+        "name": "Schwächster Thread-RSSI"
+      },
+      "weakest_peer": {
+        "name": "Schwächster Thread-Nachbar"
+      },
+      "trel_count": {
+        "name": "Thread-TREL-Nachbarn"
+      }
+    }
+  }
+}
