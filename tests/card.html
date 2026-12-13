@@ -45,8 +45,22 @@
   });
   node("plant", "Plant sensor", "sleepy", [], "timeout");
   node("patio", "Patio socket", "router", [], "offline");
+  if (mode === "full") {
+    document.querySelector("thread-rssi-card").style.maxWidth = "1100px";
+    const rooms = ["Library", "Playroom", "Workshop", "Dining room", "Office"];
+    for (const [i, room] of rooms.entries()) {
+      node("shade" + i, "Roller shade · " + room, "sleepy", [link("Studio hub", "border_router", "good", -48-i, null, 3, 5)]);
+      node("switch" + i, "Smart outlet · " + room, "router", [
+        link("Gallery hub", "border_router", "good", -51-i, -59-i, 3, i),
+        link("Hall switch", "router", "fair", -79-i, -66-i, 2, i+7),
+      ]);
+    }
+  }
   if (mode === "edge") {
-    for (const status of ["stale", "error"]) {
+    node("partial", "Side hub", "border_router", [link("Studio hub", "border_router", "trel")], "partial");
+    Object.assign(states["sensor.partial"].attributes, { radio_neighbors: 0, trel_count: 1 });
+    states["sensor.plant"].attributes.links = [link("Gallery hub", "border_router", "good", null, -53, null, null)];
+    for (const status of ["stale", "error", "unmeasured"]) {
       node("hub_" + status, "Hub " + status, "border_router", [], status);
       states["sensor.hub_" + status].attributes.radio_neighbors = 0;
     }
@@ -60,7 +74,7 @@
     friendly_name: "Door sensor · Received signal", unit_of_measurement: "dBm",
   }};
   const card = document.querySelector("thread-rssi-card");
-  card.setConfig({filter: params.get("filter") || "all", entity: { node: "sensor.desk", metric: "sensor.dbm", missing: "sensor.missing" }[mode]});
+  card.setConfig({language: params.get("language"), filter: params.get("filter") || "all", entity: { node: "sensor.desk", metric: "sensor.dbm", missing: "sensor.missing" }[mode]});
   card.hass = { language: params.get("lang") || "en", states: mode === "empty" ? {} : states };
   card.addEventListener("hass-more-info", e => document.body.dataset.lastEntity = e.detail.entityId);
   card.shadowRoot.querySelector("ha-card").style.cssText = "background:var(--card-background-color);border-radius:16px;box-shadow:0 2px 6px #0001";
@@ -75,13 +89,13 @@
     const find = selector => root.querySelector(selector);
     const count = () => root.querySelectorAll("tr.reading").length;
     const first = find(".device");
-    check(count() === 10 && root.textContent.includes("0%"), "Rows and zero error rate");
+    check(count() === 9 && root.textContent.includes("0%"), "Rows and zero error rate");
     card.hass = { language:"en", states: { ...states, unrelated: { attributes:{} } } };
     check(first === find(".device"), "Unrelated updates do not rebuild the table");
     first.click();
     check(document.body.dataset.lastEntity === "sensor.desk", "More info");
     find("[data-filter=border_routers]").click();
-    check(count() === 5 && root.textContent.includes("LAN · TREL"), "Both directions and TREL");
+    check(count() === 4 && root.textContent.includes("LAN · TREL"), "Both directions and TREL");
     find("[data-filter=issues]").click();
     check(count() === 5 && root.textContent.includes("Timeout"), "Issue filter");
     find("[data-filter=all]").click();
@@ -96,9 +110,22 @@
     card.setConfig({filter:"coordinators"});
     check(!find(".tabs") && root.querySelectorAll(".coordinator").length === 2, "Border routers only");
     check(root.textContent.includes("Radio neighbours 1 · TREL 1") && root.textContent.includes("-65 dBm") &&
-      root.textContent.includes("Door sensor") && root.textContent.includes("Local table not measured"), "Incoming links on unmeasured router");
+      root.textContent.includes("Door sensor") && root.textContent.includes("Peer reports"), "Incoming links on unmeasured router");
     card.hass = { language:"en", states: { "sensor.studio": {...states["sensor.studio"], state:"unavailable"} } };
     check(!root.textContent.includes("-65 dBm") && root.textContent.includes("Source unavailable"), "No stale summary");
+    const aliases = { "Studio hub": "Music bridge", "Door sensor": "Contact" };
+    card.setConfig({filter:"coordinators", language:"en", aliases});
+    card.hass = { language:"de", states };
+    check(root.textContent.includes("Music bridge") && root.textContent.includes("Contact") &&
+      root.textContent.includes("Peer reports") && !root.textContent.includes("Door sensor"), "Language and coordinator aliases");
+    card.setConfig({language:"en", aliases});
+    check(root.textContent.includes("Music bridge") && root.textContent.includes("Contact") &&
+      root.textContent.includes("Border routers") && !root.textContent.includes("Studio hub"), "Router and device aliases");
+    const noReports = { ...states["sensor.studio"].attributes, weakest_rssi:null, weakest_peer:null, radio_neighbors:0, trel_count:0 };
+    card.hass = { states: { "sensor.studio": {...states["sensor.studio"], attributes:noReports} } };
+    check(find(".status").textContent === "No reports", "Router with no reports");
+    card.hass = { states: { ...states, "sensor.studio": {...states["sensor.studio"], state:"source_down"} } };
+    check(find(".status.unavailable"), "Router outage is visible despite peer reports");
     node("example", "<img src=x>", "sleepy", [], "not_polled");
     card.setConfig({title:"<img src=y>"});
     card.hass = { language:"de", states };
@@ -110,6 +137,34 @@
     card.setConfig({entity:"sensor.dbm"});
     card.hass = { language:"en", states };
     check(find(".metric strong").textContent === "-65 dBm", "Metric");
+    card.setConfig({entity:"sensor.dbm", language:"en"});
+    card.hass = {language:"de", formatEntityState:() => "Unbekannt",
+      states:{"sensor.dbm":{ ...states["sensor.dbm"], state:"unknown" }}};
+    check(find(".metric strong").textContent === "No reading", "Explicit language for missing values");
+    node("measured", "Kitchen hub", "border_router");
+    Object.assign(states["sensor.measured"].attributes, {radio_neighbors:1, trel_count:0, weakest_rssi:-74});
+    card.hass = { language:"en", states:{"sensor.measured":states["sensor.measured"]} };
+    card.setConfig({ filter:"coordinators" });
+    check(!root.textContent.includes("Peer reports") && root.textContent.includes("-74 dBm"), "Measured child-only router");
+    card.setConfig({});
+    check(find(".status").textContent === "Child links", "Measured child-only row");
+    const reports = {};
+    for (const status of ["offline", "not_polled", "timeout", "error"]) {
+      node(status, "Remote " + status, "sleepy", [link("Gallery hub", "border_router", "good", null, -55, null, null)], status);
+      reports[status] = states["sensor." + status];
+    }
+    node("partial", "Bridge", "border_router", [link("Gallery hub", "border_router", "trel")], "partial");
+    reports.partial = states["sensor.partial"];
+    Object.assign(reports.partial.attributes, { radio_neighbors:0, trel_count:1 });
+    card.setConfig({ filter:"issues" });
+    card.hass = { language:"en", states:reports };
+    check(count() === 5 && root.querySelectorAll(".warning").length === 5, "Partial results stay visible as issues");
+    check(root.textContent.includes("– / -55") && root.textContent.includes("Partial"), "Parent and TREL readings");
+    card.setConfig({ filter:"coordinators" });
+    check(root.textContent.includes("LAN only") && root.textContent.includes("TREL 1"), "No invented radio values");
+    reports.offline.state = "source_down";
+    card.setConfig({filter:"all"});
+    check(find(".unavailable") && root.querySelectorAll(".warning").length === 4, "Source outage overrides parent reports");
     document.body.dataset.tests = "passed";
     document.title = "Passed";
   }

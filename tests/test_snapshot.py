@@ -45,7 +45,8 @@ class SnapshotTest(unittest.TestCase):
         self.assertIsNone(read_snapshot(str(self.path)))
         self.export()
         self.assertEqual(stat.S_IMODE(self.path.stat().st_mode), 0o600)
-        ext, peers = read_snapshot(str(self.path))
+        ext, peers, remotes = read_snapshot(str(self.path))
+        self.assertEqual(remotes, [])
         self.assertEqual(ext, "0000000000000001")
         self.assertEqual(
             peers,
@@ -69,9 +70,34 @@ class SnapshotTest(unittest.TestCase):
 
     def test_only_known_radio_peers(self):
         self.export(TABLE.replace("-78", "127"), RADIOS.replace("TREL", "unknown"))
-        _, peers = read_snapshot(str(self.path))
+        _, peers, _ = read_snapshot(str(self.path))
         self.assertEqual(len(peers), 1)
         self.assertIsNone(peers[0]["avg"])
+
+    def test_only_unique_trel_peers_can_report_remote_tables(self):
+        self.export()
+        data = json.loads(self.path.read_bytes())
+        child, router = data["neighbors"]
+        row = child | {"error_rate": 4.29, "lqi": None}
+        remote = {"ext": router["ext"], "partial": True, "neighbors": [row]}
+        self.path.write_text(json.dumps(data | {"remotes": [remote]}))
+        self.assertEqual(read_snapshot(str(self.path))[2], [remote])
+        for invalid in (
+            None,
+            [None],
+            [remote, remote],
+            [remote | {"partial": 1}],
+            [remote | {"ext": child["ext"]}],
+            [remote | {"neighbors": [router]}],
+            [remote | {"neighbors": [row | {"ext": data["ext"]}]}],
+            *(
+                [remote | {"neighbors": [row | {"error_rate": value}]}]
+                for value in (True, float("nan"), -1, 101)
+            ),
+        ):
+            with self.subTest(remotes=invalid), self.assertRaises(ValueError):
+                self.path.write_text(json.dumps(data | {"remotes": invalid}))
+                read_snapshot(str(self.path))
 
     def test_failed_cli_leaves_last_complete_file(self):
         self.export()

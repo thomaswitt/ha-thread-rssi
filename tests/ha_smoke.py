@@ -71,13 +71,24 @@ async def exercise(hass):
         runtime_data=SimpleNamespace(get_extended_address=AsyncMock(return_value=router)),
     )
     loaded = entries.async_loaded_entries
+    otbrs = [
+        otbr,
+        SimpleNamespace(
+            entry_id="test-peer",
+            state=ConfigEntryState.LOADED,
+            title="Remote router",
+            runtime_data=SimpleNamespace(
+                get_extended_address=AsyncMock(return_value=bytes.fromhex("0000000000000003"))
+            ),
+        ),
+    ]
 
     sources_by_domain = {"matter": [matter]}
     configured = entries.async_entries
 
     def configured_sources(domain=None, *args, **kwargs):
         if domain == "otbr":
-            return [otbr]
+            return otbrs
         return configured(domain, *args, **kwargs)
 
     def sources(domain):
@@ -154,19 +165,54 @@ async def exercise(hass):
         hub = next(
             s
             for s in hass.states.async_all("sensor")
-            if s.attributes.get("role") == "border_router"
+            if s.attributes.get("device") == "Example router"
         )
         assert hub.attributes["radio_neighbors"] == 1 and hub.attributes["trel_count"] == 1
         assert hub.attributes["weakest_rssi"] == -82
+        device.node_data.attributes["0/53/1"] = 2
         read.side_effect = TimeoutError
         await entry.runtime_data.async_refresh()
         assert hass.states.get(hub.entity_id).attributes["weakest_rssi"] == -82
+        missed = hass.states.get(node.entity_id)
+        assert missed.state == "timeout"
+        assert missed.attributes["links"][0]["rssi"] is None
+        assert missed.attributes["links"][0]["reverse_rssi"] == -82
         read.side_effect = None
+
+        child = snapshot["neighbors"].pop(0)
+        snapshot["remotes"] = [
+            {
+                "ext": "0000000000000003",
+                "partial": True,
+                "neighbors": [
+                    child | {"avg": -71, "lqi": None, "error_rate": 4.29},
+                    snapshot["neighbors"][0] | {"ext": router.hex()},
+                    child | {"ext": "0000000000000004", "router": True},
+                ],
+            }
+        ]
+        neighbor["0"] = 3
+        path.write_text(json.dumps(snapshot))
+        await entry.runtime_data.async_refresh()
+        await hass.async_block_till_done()
+        remote = next(
+            s
+            for s in hass.states.async_all("sensor")
+            if s.attributes.get("device") == "Remote router"
+        )
+        assert remote.state == "partial" and remote.attributes["weakest_rssi"] == -71
+        assert len(remote.attributes["links"]) == 1
+        assert remote.attributes["links"][0]["quality"] == "trel"
+        assert hass.states.get(node.entity_id).attributes["links"][0]["reverse_rssi"] == -71
+        assert hass.states.get(hub.entity_id).attributes["radio_neighbors"] == 0
+        assert hass.states.get(hub.entity_id).attributes["weakest_rssi"] is None
         snapshot["timestamp"] -= 300
         path.write_text(json.dumps(snapshot))
         await entry.runtime_data.async_refresh()
         assert "-82" not in signal().values()
         assert hass.states.get(hub.entity_id).state == "stale"
+        assert hass.states.get(remote.entity_id).state == "stale"
+        assert "-71" not in signal().values()
         path.unlink()
 
         # Parent changes must keep the original device's sensor IDs.
@@ -200,7 +246,7 @@ async def exercise(hass):
         await hass.async_block_till_done()
         assert entry.state is ConfigEntryState.LOADED
         assert entry.runtime_data.update_interval.total_seconds() == 15 * 60
-        assert signal() == signals
+        assert signal() == signals, (signal(), signals)
         assert hass.states.get(node.entity_id).attributes["status"] == "ok"
         assert await entries.async_unload(entry.entry_id)
         assert entry.state is ConfigEntryState.NOT_LOADED

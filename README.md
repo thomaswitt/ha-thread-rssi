@@ -30,7 +30,12 @@ Paste the [example dashboard](examples/dashboard.yaml) into the raw configuratio
 type: custom:thread-rssi-card
 title: Thread network
 filter: all
+language: en
+aliases:
+  "Bureau": Office
 ```
+
+The compact table keeps roles next to device names and stacks readings on small screens. Both `language` and `aliases` are optional. Set `language` to `en` or `de` to override the Home Assistant language for this card. Aliases match the exact device and neighbor names shown on the card. They only change the labels on this card, leaving entity IDs, device names and history intact.
 
 | `filter` | What you see |
 | --- | --- |
@@ -76,12 +81,13 @@ entities:
 
 ## Coverage and behavior
 
-Thread RSSI uses Home Assistant's existing Matter client to read the routing role and neighbor table (`0/53/1` and `0/53/7`) together. Each poll allows up to eight concurrent reads, 10 seconds per device and 35 seconds in total. A slow device does not invalidate other replies. A skipped device gets priority next time. Use **Home Assistant → Update entity** on `sensor.thread_rssi_links` for an occasional manual refresh.
+Thread RSSI uses Home Assistant's existing Matter client to read the routing role and neighbor table (`0/53/1` and `0/53/7`) together. Each poll allows up to eight concurrent reads, 15 seconds per device and 45 seconds in total. A slow device does not invalidate other replies. A skipped device gets priority next time. Use **Home Assistant → Update entity** on `sensor.thread_rssi_links` for an occasional manual refresh.
 
 - A device has status and role sensors. End devices also have a neighbor, two RSSI sensors, LQI, frame error rate and link quality. These follow the parent when it changes. Routers have separate sensors per peer. Missing links become unavailable, retaining their registry entries for reuse.
-- Border routers also have observed radio neighbor count, TREL count, weakest RSSI and weakest peer sensors. Without their own table, they can still be identified from other devices' reports. **Local table not measured** describes this limitation.
+- Border routers also have observed radio neighbor count, TREL count, weakest RSSI and weakest peer sensors. **Peer reports** means only other devices supplied measurements. **LAN only** means the only observed links are TREL links.
 - `offline` comes from Matter Server. `timeout` means a device didn't answer in time, `error` indicates a failed read, `empty` means no visible neighbor was reported, and `not_polled` means the poll budget ran out. `source_down` means the Matter integration was unavailable. The card marks cached roles. Old signal values are never used as fresh replies.
-- The [optional local exporter](tools/README.md) supplies one Docker-based OpenThread border router's own neighbor table and TREL flags. Only use it on a compatible host. It checks transports before exporting, and the integration rejects expired snapshots. The standard installation uses no shell commands or Docker access.
+- When a sleepy device misses a poll, a single reporting parent can still supply the second number. For example, `– / −70` with **Timeout** means the parent reports −70 dBm and the device didn't answer. The failure stays visible under **Issues**. A `partial` result indicates an incomplete router report or a device with an empty table whose parent supplied a reading.
+- The [optional local exporter](tools/README.md) supplies a Docker-based OpenThread border router's own neighbor table and TREL flags. Enable `--meshdiag` to include additional compatible border routers connected over TREL. The integration matches these tables to configured OTBR entries and discards expired snapshots. The standard installation uses no shell commands or Docker access.
 - The integration reads local data only. It relies on the built-in Matter and OTBR integrations' runtime interfaces, which may change between Home Assistant releases. Keep device names, network addresses and snapshots private when sharing diagnostics.
 
 ## Development

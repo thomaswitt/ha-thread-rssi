@@ -7,8 +7,8 @@
     all: "All", border_routers: "Border routers", issues: "Issues", routers: "Routers",
     sleepy: "Sleepy", router: "Router", border_router: "Border router", leader: "Leader",
     end_device: "End device", reed: "REED", detached: "Detached", unknown: "No reading",
-    timeout: "Timeout", offline: "Offline", error: "Read failed", empty: "No neighbour",
-    unmeasured: "Local table not measured", not_polled: "Not polled", cached: "cached", stale: "Expired", unavailable: "Source unavailable",
+    partial: "Partial", children: "Child links", lanOnly: "LAN only", timeout: "Timeout", offline: "Offline", error: "Read failed", empty: "No neighbour",
+    unmeasured: "No reports", reported: "Peer reports", not_polled: "Not polled", cached: "cached", stale: "Expired", unavailable: "Source unavailable",
     good: "Good", fair: "Fair", poor: "Weak", trel: "LAN · TREL",
     device: "Device", peer: "Neighbour", errorRate: "Errors", search: "Search", hint: "Find a device or neighbour",
     sort: "Sort by", weakest: "Weakest first", highest: "Most errors", name: "Name",
@@ -22,8 +22,8 @@
     all: "Alle", border_routers: "Border Router", issues: "Probleme", routers: "Router",
     sleepy: "Schlafend", router: "Router", border_router: "Border Router", leader: "Leader",
     end_device: "Endgerät", reed: "REED", detached: "Getrennt", unknown: "Kein Messwert",
-    timeout: "Zeitüberschreitung", offline: "Offline", error: "Lesefehler", empty: "Kein Nachbar",
-    unmeasured: "Lokale Tabelle nicht gemessen", not_polled: "Nicht abgefragt", cached: "gespeichert", stale: "Veraltet", unavailable: "Quelle nicht verfügbar",
+    partial: "Unvollständig", children: "Endgeräte", lanOnly: "Nur LAN", timeout: "Zeitüberschreitung", offline: "Offline", error: "Lesefehler", empty: "Kein Nachbar",
+    unmeasured: "Keine Meldungen", reported: "Nachbarmeldungen", not_polled: "Nicht abgefragt", cached: "gespeichert", stale: "Veraltet", unavailable: "Quelle nicht verfügbar",
     good: "Gut", fair: "Mäßig", poor: "Schwach", trel: "LAN · TREL",
     device: "Gerät", peer: "Nachbar", errorRate: "Fehler", search: "Suchen", hint: "Gerät oder Nachbar suchen",
     sort: "Sortieren nach", weakest: "Schwächste zuerst", highest: "Meiste Fehler", name: "Name",
@@ -43,7 +43,9 @@
 
   const isNode = state => state.attributes.thread_rssi === "node" && !state.attributes.restored;
   const isDown = state => ["unavailable", "source_down"].includes(state.state);
-  const issue = row => ["fair", "poor", "timeout", "error", "offline", "stale", "unavailable", "not_polled"].includes(row.quality);
+  const failedReads = ["timeout", "error", "offline", "not_polled"];
+  const issue = row => Boolean(row.warning) ||
+    [...failedReads, "fair", "poor", "partial", "stale", "unavailable"].includes(row.quality);
   const filters = {
     all: () => true,
     coordinators: row => row.role === "border_router",
@@ -53,14 +55,30 @@
     sleepy: row => row.role === "sleepy",
   };
 
-  function rowsOf(state) {
-    const { device, role, role_cached, links, status } = state.attributes;
-    const base = { id: state.entity_id, device: device || state.attributes.friendly_name || state.entity_id, role, role_cached };
-    if (isDown(state)) return [{ ...base, quality: "unavailable" }];
-    if (!links?.length || status !== "ok") {
-      return [{ ...base, quality: status === "ok" ? "empty" : status || "unknown" }];
+  function statusOf(state) {
+    if (isDown(state)) return "unavailable";
+    const a = state.attributes;
+    if (a.role === "border_router" && a.status === "unmeasured") {
+      return a.radio_neighbors || a.trel_count ? "reported" : "unmeasured";
     }
-    return links.map(link => ({ ...base, ...link }));
+    return a.status;
+  }
+
+  function rowsOf(state) {
+    const { device, role, role_cached, links } = state.attributes;
+    const status = statusOf(state);
+    const base = { id: state.entity_id, device: device || state.attributes.friendly_name || state.entity_id, role, role_cached };
+    if (links?.length && status === "ok") return links.map(link => ({ ...base, ...link }));
+    if (links?.length && (status === "partial" || failedReads.includes(status))) {
+      // A failed child read can still have a current reading from its parent.
+      const current = status === "partial" ? links :
+        links.filter(link => link.rssi == null && Number.isFinite(link.reverse_rssi));
+      if (current.length) return current.map(link => ({ ...base, ...link, warning: status }));
+    }
+    if (role === "border_router" && status === "ok" && state.attributes.radio_neighbors) {
+      return [{ ...base, quality: "children" }];
+    }
+    return [{ ...base, quality: status === "ok" ? "empty" : status || "unknown" }];
   }
 
   function weakest(row) {
@@ -92,6 +110,8 @@
     setConfig(config) {
       if (!Object.hasOwn(filters, config.filter ?? "all")) throw new Error("Invalid Thread RSSI filter");
       this.config = config;
+      this.aliases = new Map(Object.entries(config.aliases ?? {})
+        .filter(([, label]) => typeof label === "string" && label.trim()));
       this.filter = config.filter ?? "all";
       this.sort = "name";
       this.query = "";
@@ -103,7 +123,7 @@
     set hass(hass) {
       this.current = hass;
       if (!this.config) return;
-      const t = hass.language?.startsWith("de") ? de : en;
+      const t = (this.config.language ?? hass.language)?.startsWith("de") ? de : en;
       const id = this.config.entity;
       let sources = id ? [hass.states[id]].filter(Boolean) : Object.values(hass.states).filter(isNode);
       if (this.filter === "coordinators") {
@@ -116,11 +136,13 @@
       if (this.filter === "coordinators") return this.renderCoordinators();
       const state = sources[0];
       if (id && (!state || !isNode(state))) {
-        const value = state && state.state !== "unavailable"
-          ? (hass.formatEntityState?.(state) ?? [state.state, state.attributes.unit_of_measurement].join(" "))
-          : t.unavailable;
+        let value = t.unavailable;
+        if (state && !isDown(state)) {
+          value = state.state === "unknown" ? t.unknown :
+            (hass.formatEntityState?.(state) ?? [state.state, state.attributes.unit_of_measurement].join(" "));
+        }
         const button = el("button", "metric",
-          el("span", "", this.config.title ?? state?.attributes.friendly_name ?? id),
+          el("span", "", this.config.title ?? this.alias(state?.attributes.friendly_name ?? id)),
           el("strong", "", value));
         button.disabled = !state;
         button.onclick = () => this.moreInfo(id);
@@ -128,15 +150,21 @@
         this.mount(button);
         return;
       }
-      this.rows = sources.flatMap(rowsOf);
+      const rows = sources.flatMap(rowsOf);
+      // A router seen only by its peers already has one row per incoming link.
+      const incoming = new Set(rows.filter(r => r.peer_role === "border_router").map(r => r.peer));
+      this.rows = rows.filter(r => !(["reported", "children"].includes(r.quality) && incoming.has(r.device)))
+        .map(r => ({ ...r, device: this.alias(r.device), peer: this.alias(r.peer) }));
       // Keep focus and the user's search when a measurement changes.
       if (!this.table || this.language !== t) this.buildTable();
       this.renderRows();
     }
 
+    alias(name) { return this.aliases.get(name) ?? name; }
+
     getCardSize() {
       if (this.filter === "coordinators") return 2 + (this.sources?.length ?? 0);
-      return this.table ? 3 + this.body.childElementCount : 2;
+      return this.table ? 3 + Math.ceil(this.body.childElementCount * 0.62) : 2;
     }
     getGridOptions() { return { columns: 12, rows: "auto" }; }
 
@@ -157,16 +185,17 @@
       const rows = this.sources.map(state => {
         const a = state.attributes;
         const down = isDown(state);
-        const status = down ? "unavailable" : a.status;
-        const name = el("span", "", el("strong", "", a.device));
+        const status = statusOf(state);
+        const name = el("span", "", el("strong", "", this.alias(a.device)));
         if (!down) {
           const trel = a.trel_count ? " · TREL " + a.trel_count : "";
           name.append(el("small", "", t.radio + " " + a.radio_neighbors + trel));
         }
         if (status !== "ok") name.append(el("small", status, t[status] || t.unknown));
-        const value = el("span", "reading-value", t.unknown);
+        const lanOnly = !down && a.trel_count > 0 && a.radio_neighbors === 0;
+        const value = el("span", "reading-value", lanOnly ? t.lanOnly : t.unknown);
         if (!down && Number.isFinite(a.weakest_rssi)) {
-          value.replaceChildren(el("strong", "", a.weakest_rssi + " dBm"), el("small", "", a.weakest_peer ?? "–"));
+          value.replaceChildren(el("strong", "", a.weakest_rssi + " dBm"), el("small", "", this.alias(a.weakest_peer) ?? "–"));
         }
         const row = el("button", "coordinator reading", name, value);
         row.onclick = () => this.moreInfo(state.entity_id);
@@ -206,7 +235,8 @@
       const legend = el("details", "", el("summary", "", t.direction),
         el("div", "scale", indicator("good", t.good), "≥ −75", indicator("fair", t.fair), "−85…−76", indicator("poor", t.poor), "< −85"),
         t.help);
-      this.mount(heading, el("div", "tools", this.tabs, el("div", "fields", search, sort)), this.table, legend);
+      const controls = el("div", "tools", this.tabs, el("div", "fields", search, sort));
+      this.mount(el("div", "toolbar", heading, controls), this.table, legend);
     }
 
     renderRows() {
@@ -223,7 +253,7 @@
         if (this.sort === "highest") return (b.error_rate ?? -1) - (a.error_rate ?? -1) || byName(a, b);
         return byName(a, b);
       });
-      const devices = new Set(rows.map(r => r.id)).size;
+      const devices = !query && this.filter === "all" ? this.sources.length : new Set(rows.map(r => r.id)).size;
       this.counts.textContent = t.devices + " " + devices + "  ·  " + t.links + " " + rows.filter(r => r.peer).length;
       this.body.replaceChildren(...rows.map(row => this.renderRow(row)));
       if (!rows.length) {
@@ -241,6 +271,7 @@
       const row = el("tr", "reading",
         el("td", "source", el("div", "label", indicator(r.quality, t[r.quality] || t.unknown),
           el("div", "", button, el("small", "", r.role_cached ? role + " · " + t.cached : role)))));
+      if (r.warning) button.after(el("small", "warning " + r.warning, t[r.warning]));
       row.onclick = () => this.moreInfo(r.id);
       if (!r.peer) {
         const status = el("td", "status " + r.quality, t[r.quality] || t.unknown);
@@ -274,32 +305,38 @@
     button, summary, select, .reading { cursor:pointer; }
     button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible { outline:2px solid var(--accent); }
     header, .tools, .tabs, .fields, .label, .scale { display:flex; align-items:center; gap:10px; }
-    header, .tools { justify-content:space-between; flex-wrap:wrap; padding:18px 18px 0; }
-    h2 { font-size:20px; font-weight:550; letter-spacing:-.4px; margin:0; overflow-wrap:anywhere; }
+    header, .tools { justify-content:space-between; flex-wrap:wrap; padding:12px 16px 0; }
+    h2 { line-height:1.25; font-size:18px; font-weight:550; letter-spacing:-.4px; margin:0; overflow-wrap:anywhere; }
     .counts, small, th, details { color:var(--muted); font-size:12px; font-weight:400; }
-    .tools { padding:14px 18px; font-size:13px; }
+    .tools { padding:8px 16px 10px; font-size:13px; }
     .tabs { gap:4px; flex-wrap:wrap; }
-    .tabs button { border-radius:20px; padding:8px 11px; }
+    .tabs button { border-radius:20px; padding:6px 11px; }
     .tabs button[aria-pressed=true] { color:color-mix(in srgb,var(--accent) 66%,currentColor);
       font-weight:600; background:color-mix(in srgb,var(--accent) 12%,transparent); }
-    .fields { flex:1 1 270px; max-width:440px; gap:6px; }
-    input, select { border-radius:9px; background:var(--wash); padding:8px; height:36px; }
+    .fields { flex:1 1 270px; max-width:360px; gap:6px; }
+    input, select { border-radius:9px; background:var(--wash); padding:6px 8px; height:32px; }
     input { flex:1; width:0; }
     input::placeholder { color:var(--muted); }
     select { max-width:46%; }
     option { color:var(--primary-text-color); background:var(--card-background-color); }
-    table { border-collapse:collapse; width:100%; table-layout:fixed; text-align:left; }
-    th, td { padding:10px 6px; border-bottom:1px solid var(--line); overflow-wrap:anywhere; }
+    @container (min-width:880px) {
+      .toolbar { display:flex; align-items:center; padding:10px 16px; gap:24px; }
+      .toolbar header { padding:0; display:block; max-width:32%; }
+      .tools { padding:0; flex:1; }
+    }
+    table { line-height:19px; border-collapse:collapse; width:100%; table-layout:fixed; text-align:left; }
+    th, td { padding:5px 8px; border-bottom:1px solid var(--line); overflow-wrap:anywhere; }
     th { background:var(--wash); border-top:1px solid var(--line); }
     th:first-child, td:first-child { padding-left:18px; }
     th:last-child, td:last-child { padding-right:18px; }
-    th:nth-child(3) { width:116px; }
+    th:nth-child(3) { width:120px; }
     th:nth-child(4) { width:48px; }
     th:nth-child(5) { width:72px; }
     th:nth-child(n+3), .value, .lan { text-align:right; font-variant-numeric:tabular-nums; }
     .reading:hover, .reading:focus-within, .tabs button:hover, .metric:hover { background:var(--wash); }
     .device { text-align:left; overflow-wrap:anywhere; font-weight:550; }
     small { display:block; margin-top:2px; }
+    .source small, .peer small { display:inline-block; margin:0 0 0 8px; font-size:11.5px; line-height:15px; }
     .value small { display:none; }
     .status, .lan, .message { color:var(--muted); }
     .message { padding:22px; text-align:center; }
@@ -311,25 +348,29 @@
     .signal .on { opacity:1; }
     .good { color:var(--success-color,#16805a); }
     .fair { color:var(--warning-color,#ba7207); }
-    .poor, .timeout, .error, .stale { color:color-mix(in srgb,var(--error-color,#c63632) 76%,currentColor); }
-    details { padding:14px 18px; line-height:1.55; }
+    .poor, .timeout, .error, .stale, .partial, .source .warning { color:color-mix(in srgb,var(--error-color,#c63632) 76%,currentColor); }
+    details { padding:8px 16px; line-height:1.55; }
     .scale { margin:10px 0; flex-wrap:wrap; }
-    .observed { color:var(--muted); font-size:12px; margin:6px 18px 14px; }
+    .observed { color:var(--muted); font-size:12px; margin:4px 16px 10px; }
     .coordinator { width:100%; text-align:left; display:grid; grid-template-columns:3fr 2fr; align-items:center;
-      padding:12px 18px; gap:10px; border-top:1px solid var(--line); overflow-wrap:anywhere; }
+      padding:9px 16px; gap:10px; border-top:1px solid var(--line); overflow-wrap:anywhere; }
     .coordinator strong { font-weight:550; }
     .reading-value { text-align:right; font-variant-numeric:tabular-nums; }
     .metric { display:block; width:100%; text-align:left; padding:18px; overflow-wrap:anywhere; }
     .metric span { color:var(--muted); }
     .metric strong { display:block; font-size:30px; font-weight:500; margin-top:6px; }
     @container (max-width:620px) {
-      header, .tools { padding-left:14px; padding-right:14px; gap:8px; }
+      header, .tools { padding-left:12px; padding-right:12px; gap:5px; }
+      .label { gap:6px; }
+      .source small, .peer small { display:block; margin:0; }
+      .observed { margin-inline:12px; }
+      .coordinator { padding:9px 12px; }
       .fields { max-width:none; flex-basis:100%; }
-      .tabs button { padding:8px; }
-      table, tbody { display:block; }
+      .tabs button { padding:6px 8px; }
+      table, tbody { display:block; font-size:13px; line-height:17px; }
       thead { display:none; }
-      tr { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px 6px;
-        padding:14px; border-bottom:1px solid var(--line); align-items:center; }
+      tr { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:4px 5px;
+        padding:7px 12px; border-bottom:1px solid var(--line); align-items:center; }
       tr:first-child { border-top:1px solid var(--line); }
       tr td, tr td:first-child, tr td:last-child { border:0; padding:0; }
       .source, .peer, .status, .value:nth-child(3) { grid-column:span 2; }
@@ -340,9 +381,13 @@
       .value:nth-child(3) { text-align:left; }
     }
     @container (max-width:420px) {
-      .value small { display:block; margin:0 0 2px; }
+      .value { font-size:12px; }
+      .value small { font-size:11px; }
       .tabs { gap:0; }
-      .tabs button { padding:8px 6px; }
+      .tabs button { padding:6px; }
+    }
+    @container (max-width:310px) {
+      .value small { display:block; margin:0; }
     }
   `;
 

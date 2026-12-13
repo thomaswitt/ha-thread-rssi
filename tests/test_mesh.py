@@ -58,6 +58,22 @@ class MeshTest(unittest.TestCase):
         self.assertIsNone(readings["a"].links["b"].reverse_rssi)
         self.assertEqual(readings["b"].status, "timeout")
 
+    def test_parent_only_keeps_failed_read_and_rejects_ambiguous_parent(self):
+        leaf = Node("a", "Shade", "01", "sleepy", "timeout")
+        child = Neighbor("01", -79, 2, 4.29, child=True)
+        hub = Node("b", "Hub", "02", "border_router", "ok", [child])
+        other = Node("c", "Plug", "03", "router", "ok", [child])
+        for status in ("timeout", "error", "not_polled", "offline", "ok"):
+            leaf.status = status
+            item = build_mesh([leaf, hub])["a"]
+            self.assertEqual(item.status, status if status != "ok" else "partial")
+            link = item.links["b"]
+            self.assertEqual((link.rssi, link.reverse_rssi, link.quality), (None, -79, "fair"))
+            self.assertIsNone(link.lqi)
+            self.assertIsNone(link.error_rate)
+            self.assertFalse(build_mesh([leaf, hub, other])["a"].links)
+            self.assertFalse(build_mesh([leaf])["a"].links)
+
     def test_router_summary_joins_inbound_only_and_masks_trel_both_ways(self):
         hub = Node(
             "a",

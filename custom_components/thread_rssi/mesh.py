@@ -34,7 +34,7 @@ class Neighbor:
     ext: str
     rssi: int | None
     lqi: int | None
-    error_rate: int | None = None
+    error_rate: float | None = None
     child: bool = False
     trel: bool = False
 
@@ -87,7 +87,7 @@ class Link:
     rssi: int | None
     reverse_rssi: int | None
     lqi: int | None
-    error_rate: int | None
+    error_rate: float | None
     quality: str
 
     def attributes(self) -> dict:
@@ -105,6 +105,8 @@ class Reading:
 
     @property
     def status(self) -> str:
+        if self.node.status == "ok" and not self.node.neighbors and self.links:
+            return "partial"
         if self.node.status == "ok" and not (self.links or self.summary.get("radio_neighbors")):
             return "empty"
         return self.node.status
@@ -124,6 +126,11 @@ def build_mesh(nodes: list[Node]) -> dict[str, Reading]:
     """Join both directions within this round only. Never mix TREL with radio."""
     by_ext = {node.ext: node for node in nodes if node.ext}
     heard = {(node.ext, n.ext): n for node in nodes if node.ext for n in node.neighbors}
+    parents: dict[str, list[tuple[Node, Neighbor]]] = {}
+    for parent in nodes:
+        for child in parent.neighbors:
+            if child.child and not child.trel:
+                parents.setdefault(child.ext, []).append((parent, child))
     result = {}
     for node in nodes:
         links = []
@@ -146,6 +153,25 @@ def build_mesh(nodes: list[Node]) -> dict[str, Reading]:
                     "trel" if lan else quality(n.rssi, reverse),
                 )
             )
+        # A parent can still hear a sleepy device that missed the live read.
+        # Don't pick a parent during a handover or replace a direct observation.
+        if not node.neighbors and node.role in ("sleepy", "end_device", "reed"):
+            candidates = parents.get(node.ext, [])
+            if len(candidates) == 1:
+                parent, child = candidates[0]
+                if child.rssi is not None:
+                    links.append(
+                        Link(
+                            parent.key,
+                            parent.name,
+                            parent.role,
+                            None,
+                            child.rssi,
+                            None,
+                            None,
+                            quality(None, child.rssi),
+                        )
+                    )
         links.sort(
             key=lambda link: (
                 link.quality == "trel",

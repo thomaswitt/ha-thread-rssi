@@ -1,6 +1,6 @@
-# Optional local OpenThread measurements
+# Optional OpenThread measurements
 
-This adds the radio readings **at one border router**, including how it hears
+By default the helper reads **one local border router**, including how it hears
 its children. It also flags links using Thread Radio Encapsulation Link (TREL)
 over the LAN. Those links have no usable radio RSSI or LQI. The ordinary
 Matter sensors work without the exporter.
@@ -19,7 +19,7 @@ sudo docker exec otbr ot-ctl multiradio neighbor list
 ```
 
 These commands print private network identifiers. Keep the output local.
-The exporter skips any peer for which it cannot verify the transport.
+The local table skips peers whose transport cannot be verified.
 
 ## Install
 
@@ -47,6 +47,39 @@ with a root-owned, mode-0600 file. It contains a timestamp, extended addresses,
 router and TREL flags, average RSSI and inbound link quality. The integration
 checks freshness each poll and discards files older than 150 seconds.
 If measurements disappear, check `sudo journalctl -u thread-rssi-otbr.service -n 10`.
+
+## Read other border routers with meshdiag
+
+Enable this only if the local router and its peers support OpenThread
+[mesh diagnostics](https://openthread.io/reference/cli/commands#meshdiag_childtable).
+The flag adds two read-only requests per directly connected TREL router each
+minute. It queries `childtable` and `routerneighbortable` sequentially with
+a shared 20-second budget. No credentials or extra services are required on
+the remote routers.
+
+Update the integration and exporter together before enabling this option.
+The earlier snapshot reader only understands the local format.
+In the installed service file, append `--meshdiag` to `ExecStart` so it reads
+
+```ini
+ExecStart=/usr/bin/python3 -I /usr/local/sbin/thread-rssi-otbr --meshdiag
+```
+
+Set `TimeoutStartSec=45` if upgrading from an earlier unit. Then run
+
+```sh
+sudo systemctl daemon-reload
+sudo systemctl start thread-rssi-otbr.service
+```
+
+The snapshot gains a `remotes` list with average RSSI and optional frame error
+percentages. Mesh diagnostics supply no LQI. The link back to the local router
+is marked as TREL. Connections between other TREL peers are omitted because
+the reply cannot identify their transport. The helper rechecks each router's
+short address before publishing. A single successful table is flagged
+`partial`. If both requests fail or the router changed addresses, that
+router is omitted. Remove the flag and repeat the two commands to return to
+local measurements only.
 
 ## Remove
 

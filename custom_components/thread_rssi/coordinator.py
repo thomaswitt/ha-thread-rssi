@@ -30,8 +30,8 @@ from .snapshot import read_snapshot
 
 _LOGGER = logging.getLogger(__name__)
 MAX_CONCURRENT = 8
-NODE_TIMEOUT = 10
-POLL_BUDGET = 35
+NODE_TIMEOUT = 15
+POLL_BUDGET = 45
 
 
 async def _read_node(client, node_id: int, node: Node, slots: asyncio.Semaphore) -> None:
@@ -70,7 +70,7 @@ class ThreadCoordinator(DataUpdateCoordinator[dict[str, Reading]]):
             update_interval=timedelta(minutes=entry.options.get(INTERVAL, DEFAULT_INTERVAL)),
         )
         self._addresses: dict[str, str] = {}
-        self._snapshot_source: str | None = None
+        self._snapshot_sources: set[str] = set()
         self._next_node: str | None = None
 
     async def _read_router(self, entry: ConfigEntry, node: Node) -> None:
@@ -84,34 +84,48 @@ class ThreadCoordinator(DataUpdateCoordinator[dict[str, Reading]]):
         except (HomeAssistantError, OSError, ValueError, AttributeError):
             node.status = "error"
 
-    async def _apply_snapshot(self, routers: list[Node]) -> None:
+    async def _apply_snapshot(self, routers: list[Node], nodes: list[Node]) -> None:
         path = self.hass.config.path("thread_rssi_otbr.json")
         try:
             snapshot = await self.hass.async_add_executor_job(read_snapshot, path)
         except ValueError:
             _LOGGER.debug("Ignoring invalid or expired local OTBR snapshot")
             snapshot = None
-        if snapshot:
-            address, rows = snapshot
-            for router in routers:
-                if router.ext != address:
+        for router in routers:
+            if router.key in self._snapshot_sources:
+                router.status = "stale"
+        if not snapshot:
+            return
+        address, rows, remotes = snapshot
+        configured = {router.ext: router for router in routers}
+        if address not in configured:
+            return
+        matter_addresses = {node.ext for node in nodes}
+        for table in [{"ext": address, "neighbors": rows}, *remotes]:
+            if not (router := configured.get(table["ext"])):
+                continue
+            self._snapshot_sources.add(router.key)
+            router.status = "partial" if table.get("partial") else "ok"
+            for row in table["neighbors"]:
+                # Remote router tables do not identify their transports. Accept
+                # only the known LAN hop and Matter peers for router-to-router links.
+                if (
+                    router.ext != address
+                    and row["router"]
+                    and not row["trel"]
+                    and row["ext"] not in matter_addresses
+                ):
                     continue
-                self._snapshot_source = router.key
-                router.neighbors = [
+                router.neighbors.append(
                     Neighbor(
                         row["ext"],
                         row["avg"],
                         row["lqi"],
+                        row.get("error_rate"),
                         child=not row["router"],
                         trel=row["trel"],
                     )
-                    for row in rows
-                ]
-                router.status = "ok"
-                return
-        for router in routers:
-            if router.key == self._snapshot_source:
-                router.status = "stale"
+                )
 
     async def _async_update_data(self) -> dict[str, Reading]:
         entries = self.hass.config_entries.async_loaded_entries("matter")
@@ -185,5 +199,5 @@ class ThreadCoordinator(DataUpdateCoordinator[dict[str, Reading]]):
             if names[node.name] > 1:
                 node.name += f" · #{labels[node.key]}"
         if routers:
-            await self._apply_snapshot(routers)
+            await self._apply_snapshot(routers, nodes)
         return build_mesh(nodes + routers)

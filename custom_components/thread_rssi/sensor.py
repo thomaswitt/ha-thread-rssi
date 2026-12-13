@@ -68,11 +68,15 @@ def _sensors(reading: Reading):
             return
     for peer, link in reading.links.items():
         for metric in METRICS:
-            if metric == "quality" or (
-                link.quality != "trel"
-                and not (metric == "error_rate" and reading.node.role == "border_router")
+            if metric != "quality" and link.quality == "trel":
+                continue
+            if (
+                reading.node.role == "border_router"
+                and metric in ("lqi", "error_rate")
+                and getattr(link, metric) is None
             ):
-                yield metric, peer
+                continue
+            yield metric, peer
 
 
 class LinkCount(CoordinatorEntity[ThreadCoordinator], SensorEntity):
@@ -150,7 +154,7 @@ class ThreadSensor(CoordinatorEntity[ThreadCoordinator], SensorEntity):
         )
 
     @property
-    def native_value(self) -> str | int | None:
+    def native_value(self) -> str | int | float | None:
         reading = self.coordinator.data.get(self._key)
         if not reading:
             return None

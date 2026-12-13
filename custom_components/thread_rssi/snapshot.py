@@ -11,9 +11,15 @@ _ADDRESS = re.compile(r"[0-9a-f]{16}")
 
 
 def _valid_neighbor(row: dict) -> bool:
-    if not isinstance(row, dict) or set(row) != {"ext", "router", "avg", "lqi", "trel"}:
+    if not isinstance(row, dict) or set(row) - {"error_rate"} != {
+        "ext",
+        "router",
+        "avg",
+        "lqi",
+        "trel",
+    }:
         return False
-    avg, lqi = row["avg"], row["lqi"]
+    avg, lqi, rate = row["avg"], row["lqi"], row.get("error_rate")
     return (
         isinstance(row["ext"], str)
         and bool(_ADDRESS.fullmatch(row["ext"]))
@@ -21,11 +27,22 @@ def _valid_neighbor(row: dict) -> bool:
         and isinstance(row["trel"], bool)
         and (avg is None or (type(avg) is int and -128 <= avg <= 126))
         and (lqi is None or (type(lqi) is int and 0 <= lqi <= 3))
-        and (not row["trel"] or (avg is None and lqi is None))
+        and (rate is None or (type(rate) in (float, int) and 0 <= rate <= 100))
+        and (not row["trel"] or (avg is None and lqi is None and rate is None))
     )
 
 
-def read_snapshot(path: str) -> tuple[str, list[dict]] | None:
+def _valid_table(ext: str, rows: list[dict]) -> bool:
+    return (
+        isinstance(ext, str)
+        and bool(_ADDRESS.fullmatch(ext))
+        and isinstance(rows, list)
+        and all(_valid_neighbor(row) for row in rows)
+        and len({ext} | {row["ext"] for row in rows}) == len(rows) + 1
+    )
+
+
+def read_snapshot(path: str) -> tuple[str, list[dict], list[dict]] | None:
     """Return a recent local snapshot, None if absent, or raise ValueError."""
     try:
         fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
@@ -50,18 +67,25 @@ def read_snapshot(path: str) -> tuple[str, list[dict]] | None:
     finally:
         os.close(fd)
 
-    if not isinstance(data, dict) or set(data) != {"timestamp", "ext", "neighbors"}:
+    if not isinstance(data, dict) or set(data) - {"remotes"} != {"timestamp", "ext", "neighbors"}:
         raise ValueError("Invalid OTBR snapshot")
     timestamp = data["timestamp"]
     if type(timestamp) is not int or not -5 <= time.time() - timestamp <= 150:
         raise ValueError("Expired OTBR snapshot")
     ext, rows = data["ext"], data["neighbors"]
-    if (
-        not isinstance(ext, str)
-        or not _ADDRESS.fullmatch(ext)
-        or not isinstance(rows, list)
-        or not all(_valid_neighbor(row) for row in rows)
-        or len({ext} | {row["ext"] for row in rows}) != len(rows) + 1
-    ):
+    remotes = data.get("remotes", [])
+    if not _valid_table(ext, rows) or not isinstance(remotes, list):
         raise ValueError("Invalid OTBR neighbors")
-    return ext, rows
+    targets = {row["ext"] for row in rows if row["router"] and row["trel"]}
+    for remote in remotes:
+        if (
+            not isinstance(remote, dict)
+            or set(remote) != {"ext", "neighbors", "partial"}
+            or not isinstance(remote["partial"], bool)
+            or not _valid_table(remote["ext"], remote["neighbors"])
+            or remote["ext"] not in targets
+            or any(row["trel"] != (row["ext"] == ext) for row in remote["neighbors"])
+        ):
+            raise ValueError("Invalid remote OTBR table")
+        targets.remove(remote["ext"])
+    return ext, rows, remotes
