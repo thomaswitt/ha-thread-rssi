@@ -166,11 +166,13 @@
     const devices = () => Array.from(root.querySelectorAll(".source .device"), d => d.textContent);
     const group = name => Array.from(root.querySelectorAll("tbody")).find(body =>
       body.querySelector(".device")?.textContent === name);
-    function checkPair(row, device, peer, local, remote) {
+    function checkPair(row, device, peer, local, remote, atDevice, atPeer) {
       const readings = row.querySelectorAll(".rx");
       check(readings.length === 2 && readings[0].textContent.endsWith(local) &&
         readings[0].title.includes(peer + " → " + device) && readings[1].textContent.endsWith(remote) &&
         readings[1].title.includes(device + " → " + peer), "Signal at each receiver for " + device + " and " + peer);
+      check(readings[0].classList.contains(atDevice) && readings[1].classList.contains(atPeer),
+        "Independent signal colours at " + device + " and " + peer);
     }
     function sortBy(value) {
       find("select").value = value;
@@ -191,8 +193,12 @@
       /At device.*At neighbour/.test(find("thead").textContent) &&
       (find(".legend").compareDocumentPosition(find("table")) & Node.DOCUMENT_POSITION_FOLLOWING),
       "Permanent legend and paired thresholds above the table");
-    checkPair(group("Window shades"), "Window shades", "Desk lamp", "-70", "-82");
+    checkPair(group("Window shades"), "Window shades", "Desk lamp", "-70", "-82", "good", "fair");
     check(!find("td.lan").closest("tr").querySelector(".rx"), "Local network rows have no radio readings");
+    check(group("Window shades").querySelector(".signal.fair") &&
+      getComputedStyle(group("Window shades").querySelector(".rx.good")).color !==
+      getComputedStyle(group("Window shades").querySelector(".rx.fair")).color,
+      "Mixed readings keep distinct colours and the weaker signal bars");
     const peerName = group("Desk lamp").querySelector(".peer-name");
     check(peerName.title === "Border router" && peerName.querySelector(".sr-only").textContent.includes("Border router") &&
       getComputedStyle(find(".sr-only")).position === "absolute", "Neighbour role accessible without repeated labels");
@@ -221,8 +227,8 @@
         "Pin border routers and repeaters, then sort the remaining devices by " + sort);
       const lamp = group("Desk lamp");
       if (sort === "weakest") {
-        check(lamp.rows[0].querySelector(".poor") && lamp.querySelector(".source").rowSpan === 2 &&
-          lamp.rows[1].querySelector(".good"), "Weakest neighbour first within a pinned group");
+        check(lamp.rows[0].querySelector(".signal.poor") && lamp.querySelector(".source").rowSpan === 2 &&
+          lamp.rows[1].querySelector(".signal.good"), "Weakest neighbour first within a pinned group");
       }
     }
     check(group("Desk lamp").rows.length === 2 &&
@@ -301,7 +307,16 @@
     Object.assign(mesh["sensor.door"].attributes.links[0], {parent:true, peer_id:"test-studio"});
     Object.assign(mesh["sensor.gallery"].attributes.links[0], {peer_id:"test-desk", peer:"Previous name"});
     Object.assign(mesh["sensor.desk"].attributes.links[0], {peer_id:"test-gallery"});
+    const mixed = structuredClone(mesh);
+    Object.assign(mixed["sensor.door"].attributes.links[0], {rssi:-75, reverse_rssi:-86, quality:"poor"});
+    Object.assign(mixed["sensor.blinds"].attributes.links[0], {rssi:-76, reverse_rssi:-85});
+    card.setConfig({language:"en", aliases});
+    card.hass = {language:"en", states:mixed};
+    checkPair(group("Contact"), "Contact", "Music bridge", "-75", "-86", "good", "poor");
+    checkPair(group("Window shades"), "Window shades", "Desk lamp", "-76", "-85", "fair", "fair");
     card.setConfig({mode:"border_routers", language:"en", aliases});
+    const reversed = Array.from(root.querySelectorAll(".router-link")).find(row => row.textContent.includes("Contact"));
+    checkPair(reversed, "Music bridge", "Contact", "-86", "-75", "poor", "good");
     card.hass = { language:"en", states:mesh };
     const routers = Array.from(root.querySelectorAll(".router-group"));
     const router = name => routers.find(group => group.querySelector(".router-summary").textContent.includes(name));
@@ -309,8 +324,8 @@
     const studio = router("Music bridge");
     check(routers.length === 2 && gallery && studio && !issues(), "One group per border router");
     check(/At router.*At neighbour/.test(studio.querySelector("h3").textContent), "Router reception comes first");
-    checkPair(gallery.querySelector(".router-link"), "Gallery hub", "Desk lamp", "-54", "-48");
-    checkPair(studio.querySelector(".router-link"), "Music bridge", "Contact", "–", "-65");
+    checkPair(gallery.querySelector(".router-link"), "Gallery hub", "Desk lamp", "-54", "-48", "good", "good");
+    checkPair(studio.querySelector(".router-link"), "Music bridge", "Contact", "–", "-65", "unknown", "good");
     check(!studio.querySelector(".router-link:last-child .rx"), "Local network links have no signal pair");
     check(gallery.querySelectorAll(".router-link").length === 2 &&
       gallery.querySelector(".router-summary").textContent.includes("-54") &&
@@ -377,7 +392,7 @@
     card.setConfig({ filter:"issues" });
     card.hass = { language:"en", states:reports };
     check(count() === 5 && root.querySelectorAll(".warning").length === 5, "Partial results stay visible as issues");
-    checkPair(group("Remote timeout"), "Remote timeout", "Gallery hub", "–", "-55");
+    checkPair(group("Remote timeout"), "Remote timeout", "Gallery hub", "–", "-55", "unknown", "good");
     check(find(".lan").textContent.includes("Local network") && root.textContent.includes("Partial"),
       "Parent and local network readings");
     card.setConfig({ filter:"coordinators" });

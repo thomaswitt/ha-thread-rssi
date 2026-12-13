@@ -134,7 +134,8 @@ entities:
 ## Read the numbers
 
 - **RSSI** is measured at the receiver in dBm. In the Devices table, **At device** shows how well the device hears its neighbor. **At neighbour** shows how well the neighbor hears the device. A dash means that direction was not measured. The integration uses average RSSI, falling back to last RSSI when needed.
-- **Signal bars** show the lower of the available readings. For example, −79 dBm is weaker than −58 dBm, so the bars are amber. Green starts at −75 dBm, amber covers −76 through −85 dBm, and red is below −85 dBm. A single green reading leaves the other direction unknown. These are display thresholds.
+- **Signal colors** apply to each reading separately in Devices and Border routers. Green starts at −75 dBm, amber covers −76 through −85 dBm, and red is below −85 dBm. A gray dash marks a missing reading.
+- **Signal bars** show the weaker of the available readings. For example, −58 dBm is green and −79 dBm is amber, so the bars are amber. If only one reading is available, the bars reflect that direction alone.
 - **LQI** is the device's inbound link quality (0–3). **Errors** is the frame error percentage reported by the device. Missing readings stay unknown. Zero is a valid measurement.
 - **TREL** carries traffic over the LAN. Its frames can distort OpenThread's RSSI averages. Known TREL links show LAN with radio measurements suppressed.
 - **Observed neighbors** count unique peers per border router, including reports by other devices. The weakest signal uses all measured directions. The link count for the table counts directed rows, so two routers may show each other twice.

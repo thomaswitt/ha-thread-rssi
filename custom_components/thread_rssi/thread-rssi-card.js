@@ -171,7 +171,7 @@
     return icon;
   }
 
-  function meshQuality(dbm) {
+  function signalQuality(dbm) {
     if (!Number.isFinite(dbm)) return "unknown";
     return dbm >= -75 ? "good" : dbm >= -85 ? "fair" : "poor";
   }
@@ -299,7 +299,7 @@
           edge.hints.set(id, names.targets(own));
         }
       }
-      edge.quality = lan ? "trel" : meshQuality(minimum);
+      edge.quality = lan ? "trel" : signalQuality(minimum);
       // A missed poll belongs to its device. Only signal problems affect both endpoints.
       edge.issue = edge.conflict || issue(edge);
       for (const id of [a, b]) {
@@ -518,7 +518,7 @@
         const missing = children.filter(n => n.status === "offline").length;
         const label = children.length + " " + (children.length === 1 ? t.singleChild : t.connected) + (missing ? " · " + missing + " " + t.offlineCount : "");
         toggle.setAttribute("aria-label", router.device + " · " + label);
-        const quality = meshQuality(Math.min(...values));
+        const quality = signalQuality(Math.min(...values));
         toggle.replaceChildren(indicator(quality, t[quality]), el("span", "", label),
           meshIcon(open ? "chevron-up" : "chevron-down"));
         toggle.classList.toggle("flag", children.some(n => n.issue));
@@ -745,10 +745,10 @@
         const entity = local ? own.deviceId ?? (value === other?.reverse_rssi ? mirrored.peerId : null) :
           Number.isFinite(other?.reverse_rssi) ? mirrored.peerId : own.deviceId ?? mirrored.peerId;
         const text = value == null ? "–" : String(value);
-        let reading = el("span", meshQuality(value), text);
+        let reading = el("span", signalQuality(value), text);
         if (entity) {
           entities.push({ entity, name: receiver.device });
-          reading = meshAction(meshQuality(value), receiver.device + " · " + text + " dBm",
+          reading = meshAction(signalQuality(value), receiver.device + " · " + text + " dBm",
             () => this.card.moreInfo(entity), text);
         }
         metrics.append(el("span", "", receiver.device), reading, el("span", "", row?.lqi ?? "–"),
@@ -783,7 +783,7 @@
         const to = this.model.nodes.get(id).device;
         const value = edge.rssi.get(id);
         const reading = Number.isFinite(value) ? String(value).replace("-", "−") + " dBm" : this.t.unknown;
-        return { path: from + " → " + to, reading, quality: meshQuality(value) };
+        return { path: from + " → " + to, reading, quality: signalQuality(value) };
       });
     }
 
@@ -896,7 +896,7 @@
         }
         next.set(edge.key, line);
         const lan = edge.quality === "trel";
-        const q1 = meshQuality(edge.rssi.get(first)), q2 = meshQuality(edge.rssi.get(otherEnd(edge, first)));
+        const q1 = signalQuality(edge.rssi.get(first)), q2 = signalQuality(edge.rssi.get(otherEnd(edge, first)));
         const description = this.describe(edge);
         const signature = [d1, d2, q1, q2, description].join("|");
         if (line.signature === signature) continue;
@@ -1246,7 +1246,7 @@
     signalPair(link, device, neighbour) {
       const reading = (value, from, to) => {
         const measured = Number.isFinite(value);
-        const cell = el("span", "rx", measured ? String(value) : "–");
+        const cell = el("span", "rx " + signalQuality(value), measured ? String(value) : "–");
         const direction = from + " → " + to;
         cell.title = direction + ": " + (measured ? value + " dBm" : this.t.unknown);
         cell.setAttribute("aria-label", cell.title);
@@ -1679,7 +1679,11 @@
     .router-group h3.radio span:first-child { grid-column:span 2; overflow-wrap:anywhere; }
     .router-group h3.radio span:not(:first-child) { font-size:11.5px; }
     .router-group h3.radio span:not(:first-child), .rx { text-align:right; }
-    .rx { white-space:nowrap; font-variant-numeric:tabular-nums; }
+    .rx { white-space:nowrap; font-weight:500; font-variant-numeric:tabular-nums; }
+    .rx.good { color:light-dark(#14723b,#60cc80); }
+    .rx.fair { color:light-dark(#935500,#ffb339); }
+    .rx.poor { color:light-dark(#b32929,#ff7875); }
+    .rx.unknown { color:var(--muted); }
     .router-link + .router-link { border-top:1px solid color-mix(in srgb,var(--line) 45%,transparent); }
     .router-link .warning { color:var(--error-color,#c63632); }
     .metric { display:block; width:100%; text-align:left; padding:18px; overflow-wrap:anywhere; }
