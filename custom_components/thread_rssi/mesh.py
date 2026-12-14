@@ -165,9 +165,11 @@ def build_mesh(nodes: list[Node]) -> dict[str, Reading]:
                 parent, child = candidate, report
         hops = _next_hops(node, by_ext) if node.routes else {}
         for n in node.neighbors:
-            if n.child:
-                continue
             peer = by_ext.get(n.ext)
+            # Children without their own node (e.g. non-Matter Thread devices) are
+            # otherwise invisible, so list them on the router that reports them.
+            if n.child and peer:
+                continue
             other = heard.get((n.ext, node.ext))
             lan = n.trel or (other and other.trel)
             reverse = other.rssi if other else None
@@ -176,7 +178,7 @@ def build_mesh(nodes: list[Node]) -> dict[str, Reading]:
                 Link(
                     peer.key if peer else n.ext,
                     peer.name if peer else f"? {n.ext}",
-                    peer.role if peer else "unknown",
+                    peer.role if peer else "end_device" if n.child else "unknown",
                     None if lan else n.rssi,
                     None if lan else reverse,
                     None if lan else n.lqi,

@@ -60,6 +60,12 @@ class MeshTest(unittest.TestCase):
         self.assertFalse(readings["a"].links["b"].parent)
         self.assertEqual(readings["b"].status, "timeout")
 
+    def test_children_without_a_node_appear_on_their_router(self):
+        hub = Node("b", "Hub", "02", "border_router", "ok", [Neighbor("01", -72, 3, child=True)])
+        link = build_mesh([hub])["b"].links["01"]
+        self.assertEqual((link.peer, link.peer_role, link.rssi, link.lqi), ("? 01", "end_device", -72, 3))
+        self.assertFalse(link.parent)
+
     def test_parent_is_the_unique_claiming_router_even_with_a_stronger_neighbor(self):
         for role in ("sleepy", "end_device", "reed"):
             with self.subTest(role=role):
