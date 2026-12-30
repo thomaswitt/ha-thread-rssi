@@ -2,12 +2,14 @@
 
 import asyncio
 import json
+import logging
 import time
 from base64 import b64encode
 from pathlib import Path
 from shutil import copytree
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
+from unittest import TestCase
 from unittest.mock import AsyncMock, patch
 
 from aiohttp import ClientSession
@@ -18,6 +20,7 @@ from homeassistant.config_entries import SOURCE_IGNORE, ConfigEntry, ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
+from matter_server.common.errors import MatterError
 
 DOMAIN = "thread_rssi"
 ROOT = Path(__file__).resolve().parents[1]
@@ -201,6 +204,77 @@ async def exercise(hass):
         assert link["peer_id"] == hub_id
         assert readings(hub_id) == {"weakest_rssi": "-82"}
         assert readings(node_id) == {"rssi": "-64", "reverse_rssi": "-82"}
+        # A Thread interface doesn't guarantee the Thread diagnostics cluster.
+        attrs = device.node_data.attributes
+        del attrs["0/53/1"]
+        attrs["0/29/1"] = [29, 49, 51]
+        read.reset_mock()
+        await entry.runtime_data.async_refresh()
+        read.assert_not_awaited()
+        valve = hass.states.get(node.entity_id)
+        assert valve.state == "unsupported" and valve.attributes["role"] == "unknown"
+        assert valve.attributes["links"][0]["parent"]
+        assert readings(node_id) == {"rssi": "unknown", "reverse_rssi": "-82"}
+        device.available = False
+        await entry.runtime_data.async_refresh()
+        assert hass.states.get(node.entity_id).state == "offline"
+        device.available = True
+        attrs["0/29/1"].append(53)
+        # Keep the live role when a combined read omits the table. Try the table alone.
+        read.side_effect = [{"0/53/1": 2}, {"0/53/7": [neighbor]}]
+        await entry.runtime_data.async_refresh()
+        read.assert_awaited_with(42, "0/53/7")
+        restored = hass.states.get(node.entity_id)
+        assert restored.state == "ok" and not restored.attributes["role_cached"]
+        assert restored.attributes["role"] == "sleepy"
+        assert readings(node_id) == {"rssi": "-64", "reverse_rssi": "-82"}
+        read.side_effect = [{"0/53/1": 2, "0/53/7": []}]
+        await entry.runtime_data.async_refresh()
+        assert hass.states.get(node.entity_id).state == "partial"
+        # A combined read can fail because just one attribute is unsupported.
+        missing_attribute = MatterError()
+        missing_attribute.status = 0x86
+        attrs["0/53/1"] = 0
+        read.side_effect = [missing_attribute, {"0/53/7": [neighbor]}]
+        await entry.runtime_data.async_refresh()
+        read.assert_awaited_with(42, "0/53/7")
+        restored = hass.states.get(node.entity_id)
+        assert restored.state == "ok" and not restored.attributes["role_cached"]
+        assert readings(node_id) == {"rssi": "-64", "reverse_rssi": "-82"}
+        missing_cluster = MatterError()
+        missing_cluster.status = 0xC3
+        for responses in ([missing_cluster], [missing_attribute, missing_attribute]):
+            read.side_effect = responses
+            await entry.runtime_data.async_refresh()
+            assert hass.states.get(node.entity_id).state == "unsupported"
+            assert readings(node_id) == {"rssi": "unknown", "reverse_rssi": "-82"}
+        logger = "custom_components.thread_rssi.coordinator"
+        rejected = MatterError("private network address")
+        rejected.status = 126
+        for responses, reason in (
+            ([{"0/53/1": 2}, {}], "missing neighbor table"),
+            ([{"0/53/1": 2, "0/53/7": [{}]}] * 2, "invalid neighbor rows"),
+            ([OSError("private network address")], "OSError"),
+            ([MatterError()], "MatterError"),
+            ([rejected], "MatterError, status 126"),
+        ):
+            read.side_effect = responses
+            with TestCase().assertLogs(logger, logging.DEBUG) as logs:
+                await entry.runtime_data.async_refresh()
+            message = " ".join(logs.output)
+            assert "node 42" in message and reason in message
+            assert "private network address" not in message and "Test shade" not in message
+            failed = hass.states.get(node.entity_id)
+            assert failed.state == "error" and failed.attributes["links"][0]["parent"]
+            if len(responses) == 2:
+                assert (
+                    failed.attributes["role"] == "sleepy" and not failed.attributes["role_cached"]
+                )
+            assert readings(node_id) == {"rssi": "unknown", "reverse_rssi": "-82"}
+        read.side_effect = None
+        del attrs["0/29/1"]
+        attrs["0/53/1"] = 5
+
         # A stronger neighbor must not displace a uniquely confirmed parent.
         read.return_value["0/53/7"].append(neighbor | {"0": 3, "6": -38})
         await entry.runtime_data.async_refresh()

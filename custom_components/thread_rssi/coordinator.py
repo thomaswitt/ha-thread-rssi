@@ -25,6 +25,7 @@ from .mesh import (
     Reading,
     build_mesh,
     matter_neighbors,
+    supports_neighbor_table,
     thread_address,
 )
 from .snapshot import read_snapshot
@@ -34,6 +35,41 @@ MAX_CONCURRENT = 8
 NODE_TIMEOUT = 15
 ROUTER_TABLE_TIMEOUT = 7
 POLL_BUDGET = 45
+UNSUPPORTED_ATTRIBUTE = 0x86
+UNSUPPORTED_READ = 0x8F
+UNSUPPORTED_CLUSTER = 0xC3
+
+
+async def _read_diagnostics(client, node_id: int, node: Node, paths: list[str] | str) -> bool:
+    """Keep the live role even if the device omits or rejects its neighbor table."""
+    try:
+        result = await client.read_attribute(node_id, paths)
+    except MatterError as exc:
+        # A combined request can fail on the role even when the table is readable.
+        if paths == TABLE_PATH or exc.status not in (UNSUPPORTED_ATTRIBUTE, UNSUPPORTED_READ):
+            raise
+        _LOGGER.debug("Matter node %s: unsupported attribute in %s", node_id, paths)
+        return False
+    if not isinstance(result, dict):
+        _LOGGER.debug("Matter node %s returned an invalid read response for %s", node_id, paths)
+        return False
+    role = result.get(ROLE_PATH)
+    if type(role) is int and (role == 0 or role in ROLES):
+        node.role = ROLES.get(role, "unknown")
+        node.role_cached = False
+    table = result.get(TABLE_PATH)
+    if not isinstance(table, list):
+        reason = "invalid" if TABLE_PATH in result else "missing"
+        _LOGGER.debug("Matter node %s: %s neighbor table for %s", node_id, reason, paths)
+        return False
+    try:
+        node.neighbors = matter_neighbors(table)
+    except ValueError:
+        _LOGGER.debug("Matter node %s: invalid neighbor rows for %s", node_id, paths)
+        return False
+    if node.role in ("router", "leader") and isinstance(result.get(ROUTE_PATH), list):
+        node.routes = result[ROUTE_PATH]
+    return True
 
 
 async def _read_node(client, node_id: int, node: Node, slots: asyncio.Semaphore) -> None:
@@ -41,36 +77,46 @@ async def _read_node(client, node_id: int, node: Node, slots: asyncio.Semaphore)
         node.status = "timeout"
         try:
             async with asyncio.timeout(NODE_TIMEOUT):
-                paths = [ROLE_PATH, TABLE_PATH]
                 if node.role in ("router", "leader"):
                     try:
                         # Leave time for a basic read if the optional table stalls.
                         async with asyncio.timeout(ROUTER_TABLE_TIMEOUT):
-                            result = await client.read_attribute(node_id, [*paths, ROUTE_PATH])
-                    except (TimeoutError, MatterError, MatterClientException):
-                        result = None
-                    if not isinstance(result, dict) or not isinstance(result.get(TABLE_PATH), list):
-                        result = await client.read_attribute(node_id, paths)
-                else:
-                    result = await client.read_attribute(node_id, paths)
-            if not isinstance(result, dict) or not isinstance(result.get(TABLE_PATH), list):
-                raise TypeError("Missing neighbor table")
-            node.neighbors = matter_neighbors(result[TABLE_PATH])
-            if ROLE_PATH in result:
-                node.role = ROLES.get(result[ROLE_PATH], "unknown")
-                node.role_cached = False
-            if node.role in ("router", "leader") and isinstance(result.get(ROUTE_PATH), list):
-                node.routes = result[ROUTE_PATH]
-            node.status = "ok"
+                            if await _read_diagnostics(
+                                client, node_id, node, [ROLE_PATH, TABLE_PATH, ROUTE_PATH]
+                            ):
+                                node.status = "ok"
+                                return
+                    except (TimeoutError, MatterError, MatterClientException) as exc:
+                        _LOGGER.debug(
+                            "Matter node %s: retrying without route table (%s)",
+                            node_id,
+                            type(exc).__name__,
+                        )
+                ok = await _read_diagnostics(client, node_id, node, [ROLE_PATH, TABLE_PATH])
+                if not ok:
+                    ok = await _read_diagnostics(client, node_id, node, TABLE_PATH)
+                node.status = "ok" if ok else "error"
         except TimeoutError:
-            pass
+            _LOGGER.debug("Matter node %s: Thread read timed out", node_id)
         except asyncio.CancelledError:
             # Matter Server cancels pending replies on disconnect.
             if asyncio.current_task().cancelling():
                 raise
+            _LOGGER.debug("Matter node %s: Thread read cancelled by server", node_id)
             node.status = "error"
-        except (MatterError, MatterClientException, OSError, TypeError, ValueError):
-            node.status = "error"
+        except (MatterError, MatterClientException, OSError, TypeError, ValueError) as exc:
+            status = exc.status if isinstance(exc, MatterError) else None
+            _LOGGER.debug(
+                "Matter node %s: Thread read failed (%s%s)",
+                node_id,
+                type(exc).__name__,
+                f", status {status}" if type(status) is int else "",
+            )
+            node.status = (
+                "unsupported"
+                if status in (UNSUPPORTED_ATTRIBUTE, UNSUPPORTED_READ, UNSUPPORTED_CLUSTER)
+                else "error"
+            )
 
 
 class ThreadCoordinator(DataUpdateCoordinator[dict[str, Reading]]):
@@ -169,18 +215,22 @@ class ThreadCoordinator(DataUpdateCoordinator[dict[str, Reading]]):
             identifier = get_node_device_identifier(info, device.node_id)
             record = registry.async_get_device_by_identifier(identifier, entry.entry_id)
             name = (record.name_by_user or record.name) if record else None
+            role = attrs.get(ROLE_PATH)
             node = Node(
                 identifier[1],
                 name or f"Matter {device.node_id}",
                 ext,
-                ROLES.get(attrs.get(ROLE_PATH), "unknown"),
+                ROLES.get(role, "unknown") if type(role) is int else "unknown",
                 "not_polled" if device.available else "offline",
-                role_cached=True,
+                role_cached=type(role) is int and role in ROLES,
                 device_id=record.id if record else None,
             )
             nodes.append(node)
             labels[node.key] = device.node_id
-            if device.available:
+            if device.available and not supports_neighbor_table(attrs):
+                node.status = "unsupported"
+                _LOGGER.debug("Matter node %s does not advertise a neighbor table", device.node_id)
+            elif device.available:
                 pending.append(node)
 
         # Resume at a queued node if the previous cycle ran out of time.

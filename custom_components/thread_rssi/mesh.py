@@ -31,6 +31,20 @@ def thread_address(attributes: dict) -> str | None:
     return None
 
 
+def supports_neighbor_table(attributes: dict) -> bool:
+    """Skip reads only when Matter explicitly omits the cluster or attribute."""
+    for path, required in (("0/29/1", 53), ("0/53/65531", 7)):
+        ids = attributes.get(path)
+        if (
+            isinstance(ids, list)
+            and ids
+            and all(type(i) is int for i in ids)
+            and required not in ids
+        ):
+            return False
+    return True
+
+
 def _integer(value: Any, minimum: int, maximum: int) -> int | None:
     return value if type(value) is int and minimum <= value <= maximum else None
 
@@ -159,7 +173,11 @@ def build_mesh(nodes: list[Node]) -> dict[str, Reading]:
         # Count all current claims, including an old parent still reporting a handover.
         claims = parents.get(node.ext, [])
         parent = child = None
-        if node.role in ("sleepy", "end_device", "reed") and len(claims) == 1:
+        # A device without Thread diagnostics can still be listed as a child.
+        can_be_child = node.role in ("sleepy", "end_device", "reed") or (
+            node.role == "unknown" and not node.neighbors
+        )
+        if can_be_child and len(claims) == 1:
             candidate, report = claims[0]
             if addresses[node.ext] == addresses[candidate.ext] == 1:
                 parent, child = candidate, report

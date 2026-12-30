@@ -381,6 +381,17 @@
       find(".router-group .message").textContent === "Radio neighbours 1", "Count children without individual rows");
     card.setConfig({});
     check(find(".status").textContent.includes("Child links"), "Measured child-only row");
+    const valves = {};
+    node("valve", "Valve", "unknown", [
+      { ...link("Gallery hub", "border_router", "good", null, -55), parent:true },
+    ], "unsupported", valves);
+    node("other", "Other valve", "unknown", [], "unsupported", valves);
+    card.hass = { language:"en", states:valves };
+    checkPair(group("Valve"), "Valve", "Gallery hub", "–", "-55", "unknown", "good");
+    check(group("Other valve").textContent.includes("No neighbour table") && !find(".warning"),
+      "Missing diagnostics are a device capability, not a read error");
+    card.hass = { language:"de", states:valves };
+    check(root.textContent.includes("Keine Nachbartabelle"), "Localised missing neighbour table");
     const reports = {};
     for (const status of ["offline", "not_polled", "timeout", "error"]) {
       node(status, "Remote " + status, "sleepy", [link("Gallery hub", "border_router", "good", null, -55, null, null)], status);
@@ -695,6 +706,14 @@
         };
         const pair = {};
         node("bridge", "Bridge", "border_router", [], "ok", pair);
+        node("shade", "Valve", "unknown", [
+          { ...link("Bridge", "border_router", "good", null, -64), peer_id:"test-bridge", parent:true },
+        ], "unsupported", pair);
+        await showMesh(pair);
+        await open(button("Valve"));
+        check(detail().includes("Reported by router only") && !button("Valve").classList.contains("flag"),
+          "A current parent can report a child without a diagnostics cluster");
+        await open(find(".mesh-close"));
         for (const [status, quality, value, count] of [
           ["timeout", "good", -65, 1], ["partial", "good", -65, 1],
           ["ok", "fair", -82, 2], ["ok", "poor", -91, 2],

@@ -11,6 +11,7 @@
     end_device: "End device", reed: "Router-capable end device", detached: "Detached", unknown: "No reading",
     partial: "Partial", children: "Child links", lanOnly: "Local network only", timeout: "Timeout", offline: "Offline", error: "Read failed", empty: "No neighbour",
     unmeasured: "No reports", reported: "Peer reports", not_polled: "Not polled", cached: "cached", stale: "Expired", unavailable: "Source unavailable",
+    unsupported: "No neighbour table",
     good: "Good", fair: "Fair", poor: "Weak", trel: "Local network", signal: "Signal", linkQuality: "Link quality",
     device: "Device", peer: "Neighbour", errorRate: "Errors", search: "Search", hint: "Find a device or neighbour",
     sort: "Sort by", type: "Type", weakest: "Weakest first", highest: "Most errors", name: "Name",
@@ -45,6 +46,7 @@
     end_device: "Endgerät", reed: "Routerfähiges Endgerät", detached: "Getrennt", unknown: "Kein Messwert",
     partial: "Unvollständig", children: "Endgeräte", lanOnly: "Nur lokales Netzwerk", timeout: "Zeitüberschreitung", offline: "Offline", error: "Lesefehler", empty: "Kein Nachbar",
     unmeasured: "Keine Meldungen", reported: "Nachbarmeldungen", not_polled: "Nicht abgefragt", cached: "gespeichert", stale: "Veraltet", unavailable: "Quelle nicht verfügbar",
+    unsupported: "Keine Nachbartabelle",
     good: "Gut", fair: "Mäßig", poor: "Schwach", trel: "Lokales Netzwerk", signal: "Signal", linkQuality: "Verbindungsqualität",
     device: "Gerät", peer: "Nachbar", errorRate: "Fehler", search: "Suchen", hint: "Gerät oder Nachbar suchen",
     sort: "Sortieren nach", type: "Typ", weakest: "Schwächste zuerst", highest: "Meiste Fehler", name: "Name",
@@ -140,7 +142,9 @@
     const { device, role, role_cached, links } = state.attributes;
     const status = statusOf(state);
     const base = { id: state.entity_id, device: device || state.attributes.friendly_name || state.entity_id, role, role_cached };
-    if (links?.length && status === "ok") return links.map(link => ({ ...base, ...link }));
+    if (links?.length && (status === "ok" || status === "unsupported")) {
+      return links.map(link => ({ ...base, ...link }));
+    }
     if (links?.length && (status === "partial" || failedReads.includes(status))) {
       // A failed child read can still have a current reading from its parent.
       const current = status === "partial" ? links :
@@ -310,13 +314,14 @@
     }
 
     for (const [id, node] of nodes) {
-      if (!["sleepy", "end_device", "reed"].includes(node.role)) continue;
+      if (!["sleepy", "end_device", "reed", "unknown"].includes(node.role)) continue;
       const parents = node.edges.filter(e => e.quality !== "trel" && e.reports.get(id)?.parent === true);
       if (parents.length !== 1) continue;
       const edge = parents[0], row = edge.reports.get(id);
       if (edge.reports.get(row.peer_id)?.parent) continue;
       edge.child = id;
-      edge.parentOnly = Boolean(row.warning && row.rssi == null && Number.isFinite(row.reverse_rssi));
+      edge.parentOnly = Boolean((row.warning || node.status === "unsupported") &&
+        row.rssi == null && Number.isFinite(row.reverse_rssi));
     }
     return { nodes, edges, reports, sourceDown };
   }

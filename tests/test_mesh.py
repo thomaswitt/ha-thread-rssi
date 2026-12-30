@@ -21,6 +21,13 @@ class MeshTest(unittest.TestCase):
         self.assertIsNone(thread_address({"0/51/0": [wifi, {"7": 4, "4": "!"}]}))
         self.assertEqual(thread_address({"0/51/0": [wifi, thread]}), "6162636465666768")
 
+    def test_only_skip_explicitly_unsupported_diagnostics(self):
+        supports = mesh["supports_neighbor_table"]
+        self.assertFalse(supports({"0/29/1": [29, 51]}))
+        self.assertFalse(supports({"0/29/1": [29, 53], "0/53/65531": [1, 65531]}))
+        for attrs in ({}, {"0/29/1": []}, {"0/29/1": [29, "53"]}, {"0/53/65531": [1, 7]}):
+            self.assertTrue(supports(attrs))
+
     def test_boundaries_and_partial(self):
         for local, remote, expected in (
             (-75, None, "good"),
@@ -127,6 +134,23 @@ class MeshTest(unittest.TestCase):
             self.assertIsNone(link.error_rate)
             self.assertFalse(build_mesh([leaf, hub, other])["a"].links)
             self.assertFalse(build_mesh([leaf])["a"].links)
+
+    def test_missing_role_requires_an_unambiguous_current_child_report(self):
+        valve = Node("a", "Valve", "01", "unknown", "unsupported")
+        child = Neighbor("01", -73, 2, child=True)
+        router = Node("b", "Plug", "02", "router", "ok", [child])
+        other = Node("c", "Other", "03", "leader", "ok", [child])
+        reading = build_mesh([valve, router])["a"]
+        self.assertEqual((reading.status, reading.node.role), ("unsupported", "unknown"))
+        self.assertTrue(reading.links["b"].parent)
+        self.assertEqual(reading.links["b"].reverse_rssi, -73)
+        self.assertIsNone(reading.links["b"].rssi)
+        self.assertFalse(build_mesh([valve, router, other])["a"].links)
+        router.status = "stale"
+        self.assertFalse(build_mesh([valve, router])["a"].links)
+        for role in ("router", "leader", "detached"):
+            valve.role = role
+            self.assertFalse(build_mesh([valve, other])["a"].links)
 
     def test_router_summary_joins_inbound_only_and_masks_trel_both_ways(self):
         hub = Node(
