@@ -298,6 +298,15 @@
       root.textContent.includes("Door sensor") && root.textContent.includes("Peer reports"), "Incoming links on unmeasured router");
     card.hass = { language:"en", states: { "sensor.studio": {...states["sensor.studio"], state:"unavailable"} } };
     check(!root.textContent.includes("-65 dBm") && root.textContent.includes("Source unavailable"), "No stale summary");
+    for (const options of [{filter:"coordinators"}, {mode:"border_routers"}]) {
+      card.setConfig(options);
+      for (const language of ["en", "de"]) {
+        card.hass = { language, states: { "sensor.desk": desk } };
+        const message = find(".message").textContent;
+        check(message.includes("OpenThread Border Router") &&
+          message.includes(language === "de" ? "REST-API-URL" : "REST API URL"), "External OTBR setup hint");
+      }
+    }
     const aliases = { "Studio hub": "Music bridge", "Door sensor": "Contact" };
     card.setConfig({filter:"coordinators", language:"en", aliases});
     card.hass = { language:"de", states };

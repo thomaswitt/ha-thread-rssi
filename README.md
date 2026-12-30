@@ -22,6 +22,8 @@ In **Settings → Marketplace**, use **Add from link** with `https://github.com/
 2. Choose a polling interval. The default is 10 minutes, adjustable from 5 to 60 minutes. Frequent live reads can shorten battery life.
 3. Reload the browser, then add **Thread RSSI** to a dashboard. The integration loads the card automatically. No separate card download, resource entry, or token is needed.
 
+**No border routers found?** If your OTBR runs in a separate container or VM, add the [OpenThread Border Router integration](https://www.home-assistant.io/integrations/otbr/) in Home Assistant. Use the OTBR REST API URL that Home Assistant can reach from its own network. Check the card after the next poll. The optional exporter is only needed for additional measurements.
+
 ## Dashboard
 
 Paste the [example dashboard](examples/dashboard.yaml) into the raw configuration editor of a **new** dashboard. It discovers your sensors automatically. For a single card, use the manual card editor.
