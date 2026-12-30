@@ -39,8 +39,9 @@
   node("door", "Door sensor", "sleepy", [link("Studio hub", "border_router", "good", -65, null, 3, 2)]);
   node("studio", "Studio hub", "border_router", [], "unmeasured");
   Object.assign(states["sensor.gallery"].attributes, {
-    radio_neighbors: 1, weakest_rssi: -54, weakest_peer: "Desk lamp", trel_count: 1,
+    router_id: 0, radio_neighbors: 1, weakest_rssi: -54, weakest_peer: "Desk lamp", trel_count: 1,
   });
+  states["sensor.desk"].attributes.router_id = 62;
   Object.assign(states["sensor.studio"].attributes, {
     radio_neighbors: 1, weakest_rssi: -65, weakest_peer: "Door sensor", trel_count: 1,
   });
@@ -187,6 +188,9 @@
     check(devices().join("|") === "Gallery hub|Studio hub|Desk lamp|Patio socket|Window shades|Plant sensor|Door sensor|Hall switch" &&
       root.querySelectorAll("tbody").length === 8, "Include peer-reported border routers and offline repeaters");
     check(root.querySelectorAll(".device").length === 8 && find(".source").rowSpan === 2, "One source label per device");
+    check(group("Gallery hub").querySelector(".router-id").textContent === "Router 0" &&
+      group("Desk lamp").querySelector(".router-id").textContent === "Router 62" &&
+      root.querySelectorAll(".router-id").length === 2, "Show current IDs once beside the device names");
     check(root.querySelectorAll(".peer .signal").length === 7 && find(".peer .trel"), "One quality indicator per neighbour");
     check(root.querySelectorAll(".parent").length === 1 && find(".route").title.includes("routing table"), "Parent and routing hints");
     check(!find("details, summary") && root.querySelectorAll(".legend .range .signal").length === 3 &&
@@ -234,6 +238,9 @@
     check(group("Desk lamp").rows.length === 2 &&
       group("Desk lamp").querySelector(".value:last-child").textContent.includes("16%"),
       "Group by highest error rate and keep both links together");
+    find("input").value = "router 0";
+    find("input").dispatchEvent(new Event("input"));
+    check(devices().join() === "Gallery hub", "Find a border router by its current ID");
     find("input").value = "Gallery";
     find("input").dispatchEvent(new Event("input"));
     check(count() === 3 && root.querySelectorAll(".device").length === 2 && issues().textContent.includes("0"),
@@ -278,6 +285,13 @@
     check(find("h2").textContent === "Changed title" && count() === 3 && issues().textContent.includes("2"),
       "Reconfigure title and restrict Issues to the configured scope");
     const desk = states["sensor.desk"];
+    card.setConfig({entity:"sensor.desk"});
+    check(find(".router-id").textContent === "Router 62", "Router ID in a single-device table");
+    for (const state of ["source_down", "unavailable"]) {
+      card.hass = { language:"en", states: { "sensor.desk": { ...desk, state } } };
+      check(group("Desk lamp") && !find(".router-id"), "Hide outdated IDs when the source is down");
+    }
+    card.hass = { language:"en", states };
     const extra = ["North hub", "West hub"].map(name => link(name, "border_router", "poor", -91, -87, 1, 0));
     card.setConfig({filter:"border_routers"});
     check(count() === 4 && root.textContent.includes("Local network"), "Both directions and TREL");

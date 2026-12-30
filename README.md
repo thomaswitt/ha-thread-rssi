@@ -152,6 +152,10 @@ entities:
 
 **Likely hop to** lists destinations for which the indicated neighbor appears to be the first hop on an indirect route. For example, “Gallery hub · Likely hop to Studio hub” means the source would probably forward traffic for Studio hub to Gallery hub. Other destinations may take different paths.
 
+**Devices** shows a searchable label such as `Router 0` next to a router's name when current Matter route tables or the optional exporter identify it unambiguously. The same number appears as `router_id` on its **Thread status** sensor. These numbers can change and are only unique within a Thread partition. If two radios use the same number, the card hides both labels.
+
+When the source reports only a destination number, Thread RSSI looks for a routing table that identifies both the first hop and the destination, or a verified LAN link between them from the exporter. This can identify a destination even if a different network uses the same number. If the evidence is missing or conflicting, the hint keeps the number.
+
 For routers and leaders, the integration requests the optional Matter route table (`0/53/8`). The [reported next hop](https://github.com/openthread/openthread/blob/c6208dc00a098ebed300d79c96dee77f9a31c248/include/openthread/netdiag.h#L173-L200) can be an unused alternate. The estimate follows [OpenThread's cost comparison](https://github.com/openthread/openthread/blob/c6208dc00a098ebed300d79c96dee77f9a31c248/src/core/thread/router_table.cpp#L501-L520), adding first-link cost to the advertised remaining cost. An indirect path must cost less than the direct link. Actual packet paths can vary. Missing or incomplete tables may leave a neighbor without a hint. `Router N` identifies an unnamed destination by its current Thread router ID.
 
 For automations, the **Thread link quality** sensor exposes `parent` and `next_hop_for`. Each destination in `next_hop_for` has a matching entry in `next_hop_ids` with its `thread_rssi_id` or `null` if unresolved. The **Thread status** sensor includes the same information in `links` and omits empty identifier lists. Border routers also report `weakest_peer_id` alongside `weakest_peer`.

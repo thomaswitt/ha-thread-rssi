@@ -14,6 +14,20 @@ quality = mesh["quality"]
 thread_address = mesh["thread_address"]
 
 
+def route(rid, addr, hop=63, q=3):
+    return {
+        "0": addr,
+        "1": rid << 10,
+        "2": rid,
+        "3": hop,
+        "4": 1,
+        "5": q,
+        "6": q,
+        "8": True,
+        "9": bool(q),
+    }
+
+
 class MeshTest(unittest.TestCase):
     def test_select_thread_only(self):
         wifi = {"7": 1, "4": "AAAAAAAA"}
@@ -200,6 +214,102 @@ class MeshTest(unittest.TestCase):
         hub.neighbors.clear()
         self.assertIsNone(build_mesh([hub])["a"].summary["weakest_peer_id"])
 
+    def test_router_ids_require_current_unambiguous_addresses(self):
+        source = Node("a", "Lamp", "0000000000000001", "leader", "ok")
+        hub = Node("b", "Bridge", "0000000000000002", "border_router", "unmeasured")
+        other = Node("c", "Plug", "0000000000000003", "router", "ok")
+
+        def ids():
+            return [r.router_id for r in build_mesh([source, hub, other]).values()]
+
+        source.routes = [route(0, 1, q=0), route(62, 2)]
+        other.routes = [route(62, 2)]
+        self.assertEqual(ids(), [0, 62, None])
+        other.routes = [route(5, 2)]
+        self.assertIsNone(ids()[1])
+        other.routes = [route(62, 3)]
+        self.assertEqual(ids(), [0, None, None])
+        other.routes = [route(62, 99)]
+        self.assertEqual(ids(), [0, None, None])
+        other.routes = []
+        other.ext = hub.ext
+        self.assertEqual(ids(), [0, None, None])
+        other.ext = "0000000000000003"
+        hub.status, hub.router_id = "ok", 62
+        self.assertEqual(ids(), [0, 62, None])
+        hub.router_id = 4
+        self.assertIsNone(ids()[1])
+        source.routes = []
+        self.assertEqual(ids(), [None, 4, None])
+        hub.status = "stale"
+        self.assertEqual(ids(), [None, None, None])
+        # A stale snapshot cannot override a current report from another router.
+        source.routes = [route(62, 2)]
+        self.assertEqual(ids(), [None, 62, None])
+        hub.role, hub.status = "router", "timeout"
+        self.assertEqual(ids(), [None, 62, None])
+
+    def test_router_ids_ignore_invalid_route_evidence(self):
+        source = Node("a", "Lamp", "0000000000000001", "router", "ok")
+        hub = Node("b", "Bridge", "0000000000000002", "border_router", "unmeasured")
+        row = route(0, 2)
+        for invalid in (
+            [row, row],
+            [route(63, 2)],
+            [row | {"1": 1}],
+            [row | {"2": False}],
+            [row | {"8": 1}],
+            [row | {"9": False}],
+            [row | {"9": 1}],
+            [row | {"0": True}],
+            [route(0, 0)],
+            [None, {}],
+        ):
+            source.routes = invalid
+            self.assertIsNone(build_mesh([source, hub])["b"].router_id)
+        source.routes = [row]
+        hub.role = "sleepy"
+        self.assertIsNone(build_mesh([source, hub])["b"].router_id)
+
+    def test_indirect_destination_needs_a_shared_first_hop(self):
+        via = Node("b", "Plug", "0000000000000002", "router", "ok")
+        source = Node("a", "Lamp", "0000000000000001", "router", "ok", [Neighbor(via.ext, -50, 3)])
+        hub = Node("c", "Bridge", "0000000000000003", "border_router", "unmeasured")
+        source.routes = [route(2, 2), route(0, 0, hop=2, q=0)]
+
+        def target():
+            link = build_mesh([source, via, hub])["a"].links["b"]
+            return link.next_hop_for, link.next_hop_ids
+
+        fallback = (("Router 0",), (None,))
+        via.routes = [route(0, 3)]
+        self.assertEqual(target(), fallback)
+        via.routes.append(route(2, 2, q=0))
+        self.assertEqual(target(), (("Bridge",), (mesh["node_id"]("c"),)))
+        # A conflicting ID on the shared radio makes the match ambiguous.
+        via.routes = [route(0, 3), route(4, 2, q=0)]
+        self.assertEqual(target(), fallback)
+        via.routes = []
+        self.assertEqual(target(), fallback)
+
+    def test_partition_local_names_survive_unrelated_id_reuse(self):
+        via = Node("b", "Bridge", "0000000000000002", "border_router", "unmeasured")
+        source = Node("a", "Lamp", "0000000000000001", "router", "ok", [Neighbor(via.ext, -50, 3)])
+        source.routes = [route(2, 2), route(0, 0, hop=2, q=0)]
+        hub = Node("c", "Local", "0000000000000003", "border_router", "ok", router_id=0)
+        hub.neighbors = [Neighbor(via.ext, None, None, trel=True)]
+        other = Node("d", "Other", "0000000000000004", "router", "ok")
+        other.routes = [route(0, 4, q=0), route(2, 5)]
+        nodes = [source, via, hub, other]
+        readings = build_mesh(nodes)
+        self.assertTrue(all(r.router_id is None for r in readings.values()))
+        self.assertEqual(readings["a"].links["b"].next_hop_for, ("Local",))
+        # Two targets behind the same first hop cannot be disambiguated.
+        other.routes = [route(0, 4, q=0), route(2, 2)]
+        self.assertEqual(build_mesh(nodes)["a"].links["b"].next_hop_for, ("Router 0",))
+        other.routes = [route(5, 3)]
+        self.assertEqual(build_mesh(nodes)["a"].links["b"].next_hop_for, ("Router 0",))
+
     def test_router_hints_compare_whole_cost_and_resolve_local_destination(self):
         source = Node(
             "a",
@@ -221,23 +331,10 @@ class MeshTest(unittest.TestCase):
             router_id=0,
         )
 
-        def link(rid, addr, hop, q):
-            return {
-                "0": addr,
-                "1": rid << 10,
-                "2": rid,
-                "3": hop,
-                "4": 1,
-                "5": q,
-                "6": q,
-                "8": True,
-                "9": bool(q),
-            }
-
-        first = link(2, 2, 3, 3)
-        far = link(3, 3, 2, 1)
-        remote = link(0, 0, 2, 0)
-        source.routes = [first, far, remote, link(1, 1, 63, 0)]
+        first = route(2, 2, 3, 3)
+        far = route(3, 3, 2, 1)
+        remote = route(0, 0, 2, 0)
+        source.routes = [first, far, remote, route(1, 1, 63, 0)]
 
         def links():
             return build_mesh([source, hub, outlet, local])["a"].links

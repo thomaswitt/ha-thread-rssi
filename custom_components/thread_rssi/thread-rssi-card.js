@@ -20,7 +20,7 @@
     devices: "Devices", links: "Links", none: "No matches", waiting: "No Thread RSSI sensors found",
     received: "Signal received (dBm)", deviceRx: "At device", peerRx: "At neighbour", more: "Show details",
     parent: "Parent", nextHop: "Likely hop to",
-    routeHint: "Estimated from the routing table. Actual packet paths can vary.",
+    routeHint: "Estimated from the routing table. Actual packet paths can vary. Router numbers can change and are unique only within a Thread partition.",
     radio: "Radio neighbours",
     noRouters: "No border routers found. If your OTBR runs separately, add its REST API URL in Home Assistant’s OpenThread Border Router integration. Check again after the next poll.",
     observed: "Weakest measured signal, including reports from neighbours. Some links are measured in only one direction.",
@@ -56,7 +56,7 @@
     devices: "Geräte", links: "Verbindungen", none: "Keine Treffer", waiting: "Keine Thread-RSSI-Sensoren gefunden",
     received: "Empfangssignal (dBm)", deviceRx: "Am Gerät", peerRx: "Am Nachbarn", more: "Details anzeigen",
     parent: "Parent", nextHop: "Vermutlicher Hop zu",
-    routeHint: "Aus der Routingtabelle abgeleitet. Einzelne Pakete können andere Wege nehmen.",
+    routeHint: "Aus der Routingtabelle abgeleitet. Einzelne Pakete können andere Wege nehmen. Router-Nummern können sich ändern und sind nur innerhalb einer Thread-Partition eindeutig.",
     radio: "Funknachbarn",
     noRouters: "Keine Border Router gefunden. Läuft dein OTBR separat, trage seine REST-API-URL in der Home-Assistant-Integration „OpenThread Border Router“ ein. Prüfe die Anzeige nach der nächsten Abfrage.",
     observed: "Schwächstes gemessenes Signal einschließlich der Meldungen von Nachbarn. Einige Verbindungen sind nur einseitig messbar.",
@@ -141,9 +141,12 @@
   }
 
   function rowsOf(state) {
-    const { device, role, role_cached, links } = state.attributes;
+    const { device, role, role_cached, links, router_id } = state.attributes;
     const status = statusOf(state);
     const base = { id: state.entity_id, device: device || state.attributes.friendly_name || state.entity_id, role, role_cached };
+    if (!isDown(state) && Number.isInteger(router_id) && router_id >= 0 && router_id <= 62) {
+      base.routerLabel = "Router " + router_id;
+    }
     if (links?.length && (status === "ok" || status === "unsupported")) {
       return links.map(link => ({ ...base, ...link }));
     }
@@ -1369,7 +1372,7 @@
       const t = this.t;
       const query = this.query.trim().toLowerCase();
       const matches = this.rows.filter(filters[this.filter]).filter(r =>
-        [r.device, r.peer, ...this.names.targets(r)]
+        [r.device, r.routerLabel, r.peer, ...this.names.targets(r)]
           .some(name => name?.toLowerCase().includes(query)));
       const affected = matches.filter(issue);
       if (this.issueToggle) {
@@ -1422,9 +1425,10 @@
       const source = el("th", "source", button);
       if (this.sort === "type" && !this.config.entity && r.role === "border_router" && !r.role_cached) {
         button.title = role + " · " + t.more;
-      } else {
+      } else if (r.role !== "router" || !r.routerLabel || r.role_cached) {
         source.append(el("small", "", r.role_cached ? role + " · " + t.cached : role));
       }
+      if (r.routerLabel) source.append(el("small", "router-id", r.routerLabel));
       source.scope = "rowgroup";
       source.rowSpan = group.length;
       if (r.warning) source.append(el("small", "warning " + r.warning, t[r.warning]));

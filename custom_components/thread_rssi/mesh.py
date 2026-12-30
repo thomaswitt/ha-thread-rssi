@@ -133,6 +133,7 @@ class Reading:
     node: Node
     links: dict[str, Link]
     summary: dict = field(default_factory=dict)
+    router_id: int | None = None
 
     @property
     def status(self) -> str:
@@ -157,6 +158,8 @@ def build_mesh(nodes: list[Node]) -> dict[str, Reading]:
     """Join both directions within this round only. Never mix TREL with radio."""
     by_ext = {node.ext: node for node in nodes if node.ext}
     addresses = Counter(node.ext for node in nodes if node.ext)
+    tables = {n.key: _route_table(n.routes) for n in nodes if n.routes and n.status == "ok"}
+    router_ids, destinations = _router_ids(nodes, tables, addresses)
     heard = {(node.ext, n.ext): n for node in nodes if node.ext for n in node.neighbors}
     parents: dict[str, list[tuple[Node, Neighbor]]] = {}
     for parent in nodes:
@@ -181,7 +184,9 @@ def build_mesh(nodes: list[Node]) -> dict[str, Reading]:
             candidate, report = claims[0]
             if addresses[node.ext] == addresses[candidate.ext] == 1:
                 parent, child = candidate, report
-        hops = _next_hops(node, by_ext) if node.routes else {}
+        hops = (
+            _next_hops(node, tables[node.key], by_ext, destinations) if node.key in tables else {}
+        )
         for n in node.neighbors:
             if n.child:
                 continue
@@ -229,7 +234,9 @@ def build_mesh(nodes: list[Node]) -> dict[str, Reading]:
                 link.key,
             )
         )
-        result[node.key] = Reading(node, {link.key: link for link in links})
+        result[node.key] = Reading(
+            node, {link.key: link for link in links}, router_id=router_ids.get(node.ext)
+        )
     for reading in result.values():
         if reading.node.role == "border_router":
             reading.summary = _router_summary(reading.node, by_ext, heard)
@@ -245,10 +252,10 @@ def _link_cost(row: dict) -> int | None:
     return (16, 4, 2, 1)[min(incoming, outgoing)]
 
 
-def _next_hops(node: Node, by_ext: dict[str, Node]) -> dict[str, list[tuple[str, str | None]]]:
-    """Estimate indirect routes using OpenThread's strict lower-cost comparison."""
+def _route_table(rows: list[dict]) -> dict[int, dict]:
+    """Keep allocated routers with matching RLOC16s. Reject duplicate IDs."""
     routes = {}
-    for row in node.routes:
+    for row in rows:
         if not isinstance(row, dict) or row.get("8") is not True:
             continue
         target = _integer(row.get("2"), 0, 62)
@@ -257,7 +264,63 @@ def _next_hops(node: Node, by_ext: dict[str, Node]) -> dict[str, list[tuple[str,
         if target in routes:
             return {}
         routes[target] = row
+    return routes
 
+
+def _router_ids(
+    nodes: list[Node], tables: dict[str, dict[int, dict]], addresses: Counter
+) -> tuple[dict[str, int], dict[tuple[str, int], Node]]:
+    """Keep device labels unique across networks and resolve names within a first hop."""
+    claims: set[tuple[str, int]] = set()
+    targets: dict[tuple[str, int], set[str]] = {}
+    for node in nodes:
+        if node.status == "ok" and node.ext and _integer(node.router_id, 0, 62) is not None:
+            claims.add((node.ext, node.router_id))
+            for neighbor in node.neighbors:
+                if neighbor.trel:
+                    targets.setdefault((neighbor.ext, node.router_id), set()).add(node.ext)
+        radios = {}
+        for rid, row in tables.get(node.key, {}).items():
+            address = _integer(row.get("0"), 1, (1 << 64) - 1)
+            if address is None:
+                continue
+            ext = f"{address:016x}"
+            # A router has no established link to itself.
+            if row.get("9") is True or (ext == node.ext and row.get("9") is False):
+                claims.add((ext, rid))
+                radios[rid] = ext
+        # A table identifying both radios links them to the same partition.
+        for via in radios.values():
+            for rid, ext in radios.items():
+                if via != ext:
+                    targets.setdefault((via, rid), set()).add(ext)
+
+    # Even unnamed radios count when two partitions reuse an ID.
+    ext_count = Counter(ext for ext, _ in claims)
+    id_count = Counter(rid for _, rid in claims)
+    unique = {ext for ext, count in ext_count.items() if count == 1 and addresses[ext] <= 1}
+    routers = {
+        n.ext: n
+        for n in nodes
+        if n.ext in unique and n.role in ("router", "leader", "border_router")
+    }
+    labels = {ext: rid for ext, rid in claims if ext in routers and id_count[rid] == 1}
+    destinations = {}
+    for (via, rid), candidates in targets.items():
+        if via in unique and len(candidates) == 1:
+            (ext,) = candidates
+            if ext in routers:
+                destinations[via, rid] = routers[ext]
+    return labels, destinations
+
+
+def _next_hops(
+    node: Node,
+    routes: dict[int, dict],
+    by_ext: dict[str, Node],
+    destinations: dict[tuple[str, int], Node],
+) -> dict[str, list[tuple[str, str | None]]]:
+    """Estimate indirect routes using OpenThread's strict lower-cost comparison."""
     neighbors = {n.ext for n in node.neighbors if not n.child and not n.trel}
     result: dict[str, list[tuple[str, str | None]]] = {}
     for target, row in routes.items():
@@ -280,14 +343,9 @@ def _next_hops(node: Node, by_ext: dict[str, Node]) -> dict[str, list[tuple[str,
             continue
         peer = by_ext.get(ext) if destination else None
         if not destination and row["9"] is False:
-            # An indirect destination may have a zero extended address. Resolve
-            # its short ID only when this hop and the exporter share a LAN link.
-            matches = [
-                r
-                for r in by_ext.values()
-                if r.router_id == target and any(n.ext == via and n.trel for n in r.neighbors)
-            ]
-            peer = matches[0] if len(matches) == 1 else None
+            router = destinations.get((via, target))
+            if router and router.ext not in (node.ext, via):
+                peer = router
         destination_info = (peer.name, node_id(peer.key)) if peer else (f"Router {target}", None)
         result.setdefault(via, []).append(destination_info)
     return result

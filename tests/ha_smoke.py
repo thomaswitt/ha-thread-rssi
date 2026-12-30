@@ -222,6 +222,7 @@ async def exercise(hass):
         path = Path(hass.config.path("thread_rssi_otbr.json"))
         snapshot = {
             "ext": router.hex(),
+            "router_id": 0,
             "timestamp": int(time.time()),
             "neighbors": [
                 {"ext": b"abcdefgh".hex(), "router": False, "avg": -82, "lqi": 2, "trel": False},
@@ -246,6 +247,7 @@ async def exercise(hass):
             if s.attributes.get("device") == "Example router"
         )
         assert hub.attributes["radio_neighbors"] == 1 and hub.attributes["trel_count"] == 1
+        assert hub.attributes["router_id"] == 0
         assert hub.attributes["weakest_rssi"] == -82
         assert hub.attributes["weakest_peer_id"] == node_id
         hub_id = hub.attributes["thread_rssi_id"]
@@ -407,6 +409,7 @@ async def exercise(hass):
         await entry.runtime_data.async_refresh()
         assert "-82" not in signal().values()
         assert hass.states.get(hub.entity_id).state == "stale"
+        assert "router_id" not in hass.states.get(hub.entity_id).attributes
         assert hass.states.get(remote.entity_id).state == "stale"
         assert "-71" not in signal().values()
         assert not hass.states.get(quality.entity_id).attributes["parent"]
@@ -453,10 +456,19 @@ async def exercise(hass):
 
         # A router's measurements follow the current peer label, independent of entity IDs.
         read.return_value["0/53/1"] = 5
+        read.return_value["0/53/8"] = [
+            {"0": neighbor["0"], "1": 62 << 10, "2": 62, "8": True, "9": True}
+        ]
         await entry.runtime_data.async_refresh()
         await hass.async_block_till_done()
         expected = {"rssi": "-64", "reverse_rssi": "unknown"}
         assert readings(node_id, "Example router", hub_id) == expected
+        assert hass.states.get(hub.entity_id).attributes["router_id"] == 62
+        sources_by_domain["matter"] = []
+        await entry.runtime_data.async_refresh()
+        assert "router_id" not in hass.states.get(hub.entity_id).attributes
+        sources_by_domain["matter"] = [matter]
+        del read.return_value["0/53/8"]
         registry.async_update_device(record.id, name_by_user="Renamed device")
         otbr.title = "Renamed router"
         await entry.runtime_data.async_refresh()
@@ -465,6 +477,7 @@ async def exercise(hass):
         assert renamed.attributes["thread_rssi_id"] == node_id
         assert renamed.attributes["links"][0]["peer_id"] == hub_id
         assert hass.states.get(hub.entity_id).attributes["thread_rssi_id"] == hub_id
+        assert "router_id" not in hass.states.get(hub.entity_id).attributes
         assert not readings(node_id, "Example router", hub_id)
         assert readings(node_id, "Renamed router", hub_id) == expected
 

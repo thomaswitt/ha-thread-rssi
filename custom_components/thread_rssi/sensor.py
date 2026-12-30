@@ -98,7 +98,16 @@ class ThreadSensor(CoordinatorEntity[ThreadCoordinator], SensorEntity):
 
     _attr_has_entity_name = True
     _unrecorded_attributes = frozenset(
-        {"links", "thread_rssi_id", "metric", "peer", "peer_id", "weakest_peer_id", "next_hop_ids"}
+        {
+            "links",
+            "thread_rssi_id",
+            "router_id",
+            "metric",
+            "peer",
+            "peer_id",
+            "weakest_peer_id",
+            "next_hop_ids",
+        }
     )
 
     def __init__(
@@ -219,6 +228,7 @@ class ThreadSensor(CoordinatorEntity[ThreadCoordinator], SensorEntity):
             "role": reading.node.role,
             "role_cached": reading.node.role_cached,
             "status": reading.status,
+            **({"router_id": reading.router_id} if reading.router_id is not None else {}),
             "links": [
                 link.attributes() | {"peer_id": node_id(link.key)}
                 for link in reading.links.values()
