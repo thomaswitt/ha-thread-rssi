@@ -5,6 +5,7 @@ import json
 import logging
 import time
 from base64 import b64encode
+from contextlib import asynccontextmanager
 from pathlib import Path
 from shutil import copytree
 from tempfile import TemporaryDirectory
@@ -16,14 +17,55 @@ from aiohttp import ClientSession
 from homeassistant import bootstrap, loader
 from homeassistant.components.frontend import DATA_EXTRA_MODULE_URL
 from homeassistant.components.matter.helpers import get_node_device_identifier
+from homeassistant.components.thread import discovery
 from homeassistant.config_entries import SOURCE_IGNORE, ConfigEntry, ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from matter_server.common.errors import MatterError
+from zeroconf.asyncio import AsyncServiceInfo, AsyncZeroconf
 
 DOMAIN = "thread_rssi"
 ROOT = Path(__file__).resolve().parents[1]
+
+
+@asynccontextmanager
+async def thread_cache(hass, address):
+    """Run HA's real MeshCoP decoder against an isolated cache."""
+    zc = AsyncZeroconf(interfaces=[])
+    try:
+        service = AsyncServiceInfo(
+            discovery.THREAD_TYPE,
+            "Living Room._meshcop._udp.local.",
+            server="tv.local.",
+            addresses=[bytes([192, 0, 2, 1])],
+            port=9988,
+            properties={
+                "mn": "Apple TV",
+                "vn": "Apple Inc.",
+                "xa": bytes.fromhex(address),
+                "xp": bytes.fromhex("fedcba9876543210"),
+            },
+        )
+        zc.zeroconf.cache.async_add_records(
+            [
+                service.dns_pointer(),
+                service.dns_service(),
+                service.dns_text(),
+                *service.dns_addresses(),
+            ]
+        )
+        with (
+            patch.object(hass.config, "components", hass.config.components | {"thread"}),
+            patch(
+                "homeassistant.components.zeroconf.async_get_async_zeroconf",
+                autospec=True,
+                return_value=zc,
+            ),
+        ):
+            yield
+    finally:
+        await zc.async_close()
 
 
 async def exercise(hass):
@@ -129,6 +171,13 @@ async def exercise(hass):
         entry = result["result"]
         assert entry.state is ConfigEntryState.LOADED, entry
 
+        def router_states():
+            return [
+                s
+                for s in hass.states.async_all("sensor")
+                if s.attributes.get("role") == "border_router" and s.state != "unavailable"
+            ]
+
         (node,) = [
             s
             for s in hass.states.async_all("sensor")
@@ -204,6 +253,27 @@ async def exercise(hass):
         assert link["peer_id"] == hub_id
         assert readings(hub_id) == {"weakest_rssi": "-82"}
         assert readings(node_id) == {"rssi": "-64", "reverse_rssi": "-82"}
+        # A second entry for the same radio must not take over a registered device.
+        duplicate_router = SimpleNamespace(
+            entry_id="another-entry",
+            title="Another name",
+            state=ConfigEntryState.LOADED,
+            runtime_data=SimpleNamespace(get_extended_address=AsyncMock(return_value=router)),
+        )
+        otbrs.insert(0, duplicate_router)
+        otbr.state = ConfigEntryState.SETUP_RETRY
+        await entry.runtime_data.async_refresh()
+        await hass.async_block_till_done()
+        assert len(router_states()) == 2
+        assert not registry.async_get_device_by_identifier(
+            (DOMAIN, "otbr_another-entry"), entry.entry_id
+        )
+        assert hass.states.get(hub.entity_id).state == "ok"
+        merged = hass.states.get(node.entity_id).attributes["links"][0]
+        assert merged["parent"] and merged["peer_id"] == hub_id and merged["reverse_rssi"] == -82
+        otbr.state = ConfigEntryState.LOADED
+        otbrs.append(otbrs.pop(0))
+
         # A Thread interface doesn't guarantee the Thread diagnostics cluster.
         attrs = device.node_data.attributes
         del attrs["0/53/1"]
@@ -397,6 +467,134 @@ async def exercise(hass):
         assert hass.states.get(hub.entity_id).attributes["thread_rssi_id"] == hub_id
         assert not readings(node_id, "Example router", hub_id)
         assert readings(node_id, "Renamed router", hub_id) == expected
+
+        # Only the dormant duplicate can be removed from an upgraded installation.
+        from custom_components.thread_rssi import async_remove_config_entry_device
+
+        active = registry.async_get_device_by_identifier((DOMAIN, "otbr_test-otbr"), entry.entry_id)
+        dormant = registry.async_get_or_create(
+            identifiers={(DOMAIN, "otbr_another-entry")},
+            config_entry_id=entry.entry_id,
+        )
+        # Simulate upgrading from two registered devices. The previous last match
+        # owns the per-peer entities, even if the other key sorts first.
+        otbrs.insert(0, otbrs.pop())
+        entries.async_update_entry(entry, data={})
+        assert await entries.async_reload(entry.entry_id)
+        await hass.async_block_till_done()
+        assert readings(node_id, "Renamed router", hub_id) == expected
+        otbrs.append(otbrs.pop(0))
+        await entry.runtime_data.async_refresh()
+        assert readings(node_id, "Renamed router", hub_id) == expected
+        registry.async_update_device(dormant.id, disabled_by=dr.DeviceEntryDisabler.USER)
+        entries.async_update_entry(entry, data={})
+        assert await entries.async_reload(entry.entry_id)
+        await hass.async_block_till_done()
+        assert readings(node_id, "Renamed router", hub_id) == expected
+        assert not await async_remove_config_entry_device(hass, entry, active)
+        assert await async_remove_config_entry_device(hass, entry, dormant)
+        assert not await async_remove_config_entry_device(hass, entry, record)
+        registry.async_remove_device(dormant.id)
+        registry.async_update_device(active.id, name_by_user="Kitchen")
+        await entry.runtime_data.async_refresh()
+        assert readings(node_id, "Kitchen", hub_id) == expected
+
+        # A pending entry that later resolves to this radio never owned its links.
+        otbrs.pop()
+        entries.async_update_entry(entry, data={})
+        late = SimpleNamespace(
+            entry_id="late",
+            title="Late",
+            state=ConfigEntryState.SETUP_RETRY,
+            runtime_data=otbr.runtime_data,
+        )
+        otbrs.append(late)
+        await entry.runtime_data.async_refresh()
+        await hass.async_block_till_done()
+        late.state = ConfigEntryState.LOADED
+        await entry.runtime_data.async_refresh()
+        assert readings(node_id, "Kitchen", hub_id) == expected
+        assert entry.data == {"otbr_owners": ["otbr_test-otbr"]}
+        assert await entries.async_reload(entry.entry_id)
+        await hass.async_block_till_done()
+        assert readings(node_id, "Kitchen", hub_id) == expected
+        replacement = bytes.fromhex("000000000000002a")
+        otbr.runtime_data.get_extended_address.return_value = replacement
+        neighbor["0"] = int.from_bytes(replacement, "big")
+        await entry.runtime_data.async_refresh()
+        assert readings(node_id, "Kitchen", hub_id) == expected
+        otbr.runtime_data.get_extended_address.return_value = router
+        neighbor["0"] = int.from_bytes(router, "big")
+        otbrs.pop()
+
+        # Renaming a sensor must not make the next poll try to add a duplicate.
+        with TestCase().assertNoLogs("homeassistant.helpers.entity_platform", logging.ERROR):
+            er.async_get(hass).async_update_entity(
+                hub.entity_id, new_entity_id="sensor.kitchen_hub"
+            )
+            await hass.async_block_till_done()
+            for _ in range(2):
+                await entry.runtime_data.async_refresh()
+                await hass.async_block_till_done()
+                assert hass.states.get("sensor.kitchen_hub").attributes["thread_rssi_id"] == hub_id
+
+        # Observe a peer before the Thread cache identifies it. Its history stays put.
+        neighbor["0"] = 19
+        await entry.runtime_data.async_refresh()
+        await hass.async_block_till_done()
+        unknown = hass.states.get(node.entity_id).attributes["links"][0]
+        assert unknown["peer_role"] == "unknown"
+        address = "0000000000000013"
+        async with thread_cache(hass, address):
+            apple = SimpleNamespace(extended_address=address)
+            with patch.object(discovery, "async_read_zeroconf_cache", return_value=[apple, apple]):
+                await entry.runtime_data.async_refresh()
+                assert len(router_states()) == 2
+            otbrs.append(
+                SimpleNamespace(
+                    entry_id="pending", title="Pending", state=ConfigEntryState.SETUP_RETRY
+                )
+            )
+            await entry.runtime_data.async_refresh()
+            await hass.async_block_till_done()
+            assert not registry.async_get_device_by_identifier((DOMAIN, address), entry.entry_id)
+            otbrs.pop()
+            await entry.runtime_data.async_refresh()
+            await hass.async_block_till_done()
+            assert len(router_states()) == 3
+            tv = next(s for s in router_states() if s.attributes["device"] == "Apple TV")
+            assert tv.attributes["radio_neighbors"] == 1 and tv.attributes["weakest_rssi"] == -64
+            assert tv.attributes["thread_rssi_id"] == unknown["peer_id"]
+            assert readings(node_id, "Apple TV", unknown["peer_id"]) == expected
+            tv_device = registry.async_get_device_by_identifier((DOMAIN, address), entry.entry_id)
+            assert tv_device and not await async_remove_config_entry_device(hass, entry, tv_device)
+            with patch.object(discovery, "async_read_zeroconf_cache", side_effect=OSError()):
+                await entry.runtime_data.async_refresh()
+            assert entry.runtime_data.last_update_success and len(router_states()) == 2
+            assert hass.states.get(node.entity_id).attributes["links"][0]["peer_role"] == "unknown"
+            assert await async_remove_config_entry_device(hass, entry, tv_device)
+            registry.async_remove_device(tv_device.id)
+            await hass.async_block_till_done()
+            await entry.runtime_data.async_refresh()
+            await hass.async_block_till_done()
+            assert len(router_states()) == 3 and hass.states.get(tv.entity_id).state == "unmeasured"
+
+        # Matching titles or unreadable addresses are not evidence of duplicate radios.
+        otbrs[:] = [
+            SimpleNamespace(entry_id=key, title="Hub", state=ConfigEntryState.SETUP_RETRY)
+            for key in ("first", "second")
+        ]
+        await entry.runtime_data.async_refresh()
+        await hass.async_block_till_done()
+        labels = {s.entity_id: s.attributes["device"] for s in router_states()}
+        assert len(set(labels.values())) == 2 and all(
+            label.startswith("Hub · ") for label in labels.values()
+        )
+        assert all(s.state == "error" for s in router_states())
+        otbrs.pop(0)
+        await entry.runtime_data.async_refresh()
+        (remaining,) = router_states()
+        assert remaining.attributes["device"] == labels[remaining.entity_id]
         assert await entries.async_unload(entry.entry_id)
         assert entry.state is ConfigEntryState.NOT_LOADED
         assert module not in hass.data[DATA_EXTRA_MODULE_URL].urls

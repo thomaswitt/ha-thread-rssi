@@ -25,6 +25,7 @@ from .mesh import (
     Reading,
     build_mesh,
     matter_neighbors,
+    node_id,
     supports_neighbor_table,
     thread_address,
 )
@@ -38,6 +39,45 @@ POLL_BUDGET = 45
 UNSUPPORTED_ATTRIBUTE = 0x86
 UNSUPPORTED_READ = 0x8F
 UNSUPPORTED_CLUSTER = 0xC3
+
+
+def _observed_border_routers(
+    hass: HomeAssistant, nodes: list[Node], registered: dict[str, dr.DeviceEntry]
+) -> list[Node]:
+    """Match unnamed peers to Home Assistant's local Thread discovery cache."""
+    if "thread" not in hass.config.components:
+        return []
+    peers = {n.ext for node in nodes for n in node.neighbors if not n.child}
+    peers.difference_update(node.ext for node in nodes)
+    if any(node.role == "border_router" and not node.ext for node in nodes):
+        # Until all OTBR addresses are known a new discovery could duplicate one.
+        peers.intersection_update(registered)
+    if not peers:
+        return []
+
+    try:
+        from homeassistant.components.thread.discovery import async_read_zeroconf_cache
+        from homeassistant.components.zeroconf import async_get_async_zeroconf
+
+        records = async_read_zeroconf_cache(async_get_async_zeroconf(hass))
+    except (ImportError, HomeAssistantError, OSError, AttributeError, ValueError) as exc:
+        _LOGGER.debug("Thread discovery unavailable (%s)", type(exc).__name__)
+        return []
+
+    counts = Counter(record.extended_address for record in records)
+    routers = []
+    for record in records:
+        ext = record.extended_address
+        if ext not in peers or ext == "0000000000000000" or counts[ext] != 1 or record.unconfigured:
+            continue
+        # Keep the existing unknown peer's key so signal histories survive discovery.
+        name = (record.model_name or "").strip()
+        vendor = (record.vendor_name or "").strip()
+        if vendor and not name.casefold().startswith(vendor.split()[0].casefold()):
+            name = f"{vendor} {name}".strip()
+        if name:
+            routers.append(Node(ext, name, ext, "border_router", "unmeasured"))
+    return sorted(routers, key=lambda r: r.key)
 
 
 async def _read_diagnostics(client, node_id: int, node: Node, paths: list[str] | str) -> bool:
@@ -138,12 +178,48 @@ class ThreadCoordinator(DataUpdateCoordinator[dict[str, Reading]]):
         try:
             async with asyncio.timeout(3):
                 address = await entry.runtime_data.get_extended_address()
-            if not isinstance(address, bytes) or len(address) != 8:
+            if not isinstance(address, bytes) or len(address) != 8 or not any(address):
                 raise ValueError("Invalid address")
             node.ext = self._addresses[entry.entry_id] = address.hex()
             node.status = "unmeasured"
         except (HomeAssistantError, OSError, ValueError, AttributeError):
             node.status = "error"
+
+    def _unique_routers(
+        self, routers: list[Node], registered: dict[str, dr.DeviceEntry]
+    ) -> list[Node]:
+        """Keep a registered sensor identity when several entries reach one radio."""
+        saved = self.config_entry.data.get("otbr_owners", [])
+        owners = set(saved).intersection(router.key for router in routers)
+
+        def priority(router: Node) -> tuple[bool, bool, bool, bool]:
+            record = registered.get(router.key)
+            previous = (self.data or {}).get(router.key)
+            return (
+                bool(record and record.disabled),
+                router.key not in owners,
+                previous is None or previous.node.ext is None,
+                record is None,
+            )
+
+        # Before deduplication, the last entry for an address owned the peer links.
+        unique = {}
+        for router in sorted(reversed(routers), key=priority):
+            # Unresolved entries must never collapse together by name or missing address.
+            primary = unique.setdefault(router.ext or router.key, router)
+            if primary is router:
+                continue
+            owners.add(primary.key)
+            owners.discard(router.key)
+            if router.status == "unmeasured":
+                primary.status = router.status
+        # Both entries can have registry records after a delayed startup. Remember
+        # which one owns the links across reloads, without storing radio addresses.
+        if owners != set(saved):
+            self.hass.config_entries.async_update_entry(
+                self.config_entry, data={**self.config_entry.data, "otbr_owners": sorted(owners)}
+            )
+        return sorted(unique.values(), key=lambda r: r.key)
 
     async def _apply_snapshot(self, routers: list[Node], nodes: list[Node]) -> None:
         path = self.hass.config.path("thread_rssi_otbr.json")
@@ -260,10 +336,29 @@ class ThreadCoordinator(DataUpdateCoordinator[dict[str, Reading]]):
         except TimeoutError:
             pass
         self._next_node = next((n.key for n in pending if n.status == "not_polled"), None)
+        registered = {
+            key: device
+            for device in dr.async_entries_for_config_entry(registry, self.config_entry.entry_id)
+            for domain, key in device.identifiers
+            if domain == DOMAIN
+        }
+        routers = self._unique_routers(routers, registered)
+        if routers:
+            await self._apply_snapshot(routers, nodes)
+        routers.extend(_observed_border_routers(self.hass, nodes + routers, registered))
+        for router in routers:
+            if (record := registered.get(router.key)) and record.name_by_user:
+                router.name = record.name_by_user
         names = Counter(node.name for node in nodes + routers)
         for node in nodes:
             if names[node.name] > 1:
                 node.name += f" · #{labels[node.key]}"
-        if routers:
-            await self._apply_snapshot(routers, nodes)
+        for router in routers:
+            record = registered.get(router.key)
+            if record and record.name_by_user:
+                continue
+            # A missing peer must not renumber the other routers sharing its model.
+            label = f"{router.name} · {node_id(router.key)[:6]}"
+            if names[router.name] > 1 or (record and record.name == label):
+                router.name = label
         return build_mesh(nodes + routers)

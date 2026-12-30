@@ -8,7 +8,7 @@ Which router is a sensor using? Can that router hear the sensor as well as the s
 
 ## Install
 
-You need Home Assistant 2026.11 or later and the built-in [Matter integration](https://www.home-assistant.io/integrations/matter/) with Matter-over-Thread devices. Add your [OpenThread Border Routers](https://www.home-assistant.io/integrations/otbr/) to Home Assistant for named border routers. Other Thread neighbors may appear as an extended address.
+You need Home Assistant 2026.11 or later and the built-in [Matter integration](https://www.home-assistant.io/integrations/matter/) with Matter-over-Thread devices. Add your [OpenThread Border Routers](https://www.home-assistant.io/integrations/otbr/) to Home Assistant for named, configured routers. The card can also identify observed neighbors from Home Assistant's Thread discovery cache.
 
 <!-- HACS: disable -->
 [![Open the repository in the Marketplace](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=thomaswitt&repository=ha-thread-rssi&category=integration)
@@ -65,6 +65,10 @@ The card keeps your Home Assistant device names in every language. All four view
 | `sleepy` | Sleepy end devices |
 
 ### Compare border routers
+
+Thread RSSI shows one active device per known OTBR radio address. Separate routers with the same default name get a short, stable suffix. Rename a router's Thread RSSI device in Home Assistant to use your own label on the next poll. When upgrading, an old duplicate can remain in the device registry with unavailable sensors. After a successful refresh, you can remove the inactive **Thread RSSI** device from its device page. Keep the active device and its history.
+
+Other border routers, such as an Apple TV, appear as devices when a current neighbor report matches exactly one configured Thread advertisement in Home Assistant's cache. The match uses the extended address. The advertised model or vendor supplies the name. Discovery alone supplies no radio measurements. A missing or ambiguous match leaves the peer as **Unknown neighbour**. To label a known peer on one card, use its exact `peer` value from the Thread status sensor's `links` in `aliases`. Keep addresses private. When discovery replaces an address with a name, update any alias that used the old address.
 
 The **Border routers** view groups each router's confirmed children, other radio neighbors and LAN links. Each group shows the router's status and weakest measured link. **At router** shows how well the router hears its neighbor. **At neighbour** shows how well the neighbor hears the router. Hover over either number to see the sender and receiver. A neighbor can report a link even when the router has no local reading. Radio neighbors are not necessarily children.
 

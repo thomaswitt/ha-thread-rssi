@@ -2,7 +2,9 @@
   "domain": "thread_rssi",
   "name": "Thread RSSI",
   "after_dependencies": [
-    "otbr"
+    "otbr",
+    "thread",
+    "zeroconf"
   ],
   "categories": [
     "hubs_protocols.wireless_protocols"

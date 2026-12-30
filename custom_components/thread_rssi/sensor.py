@@ -44,7 +44,7 @@ async def async_setup_entry(
             for metric, peer in _sensors(reading):
                 key = (reading.node.key, metric, peer)
                 if key not in known:
-                    new.append(ThreadSensor(coordinator, reading, metric, peer))
+                    new.append(ThreadSensor(coordinator, reading, metric, peer, known))
                     known.add(key)
         if new:
             async_add_entities(new)
@@ -107,12 +107,14 @@ class ThreadSensor(CoordinatorEntity[ThreadCoordinator], SensorEntity):
         reading: Reading,
         metric: str,
         peer: str | None,
+        known: set[tuple[str, str, str | None]],
     ) -> None:
         super().__init__(coordinator)
         node = reading.node
         self._key = node.key
         self._peer = peer
         self._metric = metric
+        self._known = known
         self._thread_rssi_id = node_id(node.key)
         self._attr_unique_id = f"{node.key}_{peer or 'current'}_{metric}"
         self._attr_translation_key = f"link_{metric}" if peer else metric
@@ -136,6 +138,10 @@ class ThreadSensor(CoordinatorEntity[ThreadCoordinator], SensorEntity):
             self._attr_native_unit_of_measurement = PERCENTAGE
         if metric in SIGNAL_METRICS or metric in ("error_rate", "lqi"):
             self._attr_state_class = SensorStateClass.MEASUREMENT
+
+    async def async_removed_from_registry(self) -> None:
+        """Rediscover deleted sensors if their router returns, but keep renames intact."""
+        self._known.discard((self._key, self._metric, self._peer))
 
     def _link(self, reading: Reading) -> Link | None:
         if self._peer:
