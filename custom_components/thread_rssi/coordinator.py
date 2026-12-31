@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import re
 from collections import Counter
 from datetime import timedelta
 
@@ -42,17 +43,21 @@ UNSUPPORTED_CLUSTER = 0xC3
 
 
 def _observed_border_routers(
-    hass: HomeAssistant, nodes: list[Node], registered: dict[str, dr.DeviceEntry]
+    hass: HomeAssistant,
+    nodes: list[Node],
+    registered: dict[str, dr.DeviceEntry],
+    pending_agent_ids: set[str],
 ) -> list[Node]:
-    """Match unnamed peers to Home Assistant's local Thread discovery cache."""
+    """Match new peers and previously identified radios to current Thread advertisements."""
     if "thread" not in hass.config.components:
         return []
-    peers = {n.ext for node in nodes for n in node.neighbors if not n.child}
-    peers.difference_update(node.ext for node in nodes)
-    if any(node.role == "border_router" and not node.ext for node in nodes):
-        # Until all OTBR addresses are known a new discovery could duplicate one.
-        peers.intersection_update(registered)
-    if not peers:
+    # Only discovered routers use a bare radio address as their registry key.
+    candidates = {key for key in registered if re.fullmatch("[0-9a-f]{16}", key)}
+    # Until all OTBR addresses are known a new discovery could duplicate one.
+    if all(node.ext for node in nodes if node.role == "border_router"):
+        candidates.update(n.ext for node in nodes for n in node.neighbors if not n.child)
+    candidates.difference_update(node.ext for node in nodes)
+    if not candidates:
         return []
 
     try:
@@ -68,13 +73,21 @@ def _observed_border_routers(
     routers = []
     for record in records:
         ext = record.extended_address
-        if ext not in peers or ext == "0000000000000000" or counts[ext] != 1 or record.unconfigured:
+        if (
+            ext not in candidates
+            or ext == "0000000000000000"
+            or counts[ext] != 1
+            or record.unconfigured
+            or record.border_agent_id in pending_agent_ids
+        ):
             continue
         # Keep the existing unknown peer's key so signal histories survive discovery.
         name = (record.model_name or "").strip()
         vendor = (record.vendor_name or "").strip()
         if vendor and not name.casefold().startswith(vendor.split()[0].casefold()):
             name = f"{vendor} {name}".strip()
+        if not name and (device := registered.get(ext)):
+            name = device.name_by_user or device.name
         if name:
             routers.append(Node(ext, name, ext, "border_router", "unmeasured"))
     return sorted(routers, key=lambda r: r.key)
@@ -315,9 +328,10 @@ class ThreadCoordinator(DataUpdateCoordinator[dict[str, Reading]]):
         tasks = [_read_node(client, labels[n.key], n, slots) for n in pending]
 
         routers = []
-        for border in self.hass.config_entries.async_entries(
+        borders = self.hass.config_entries.async_entries(
             "otbr", include_ignore=False, include_disabled=False
-        ):
+        )
+        for border in borders:
             router = Node(
                 f"otbr_{border.entry_id}",
                 border.title,
@@ -345,7 +359,15 @@ class ThreadCoordinator(DataUpdateCoordinator[dict[str, Reading]]):
         routers = self._unique_routers(routers, registered)
         if routers:
             await self._apply_snapshot(routers, nodes)
-        routers.extend(_observed_border_routers(self.hass, nodes + routers, registered))
+        # A pending OTBR may already identify its advertisement by Border Agent ID.
+        pending_agent_ids = {
+            border.unique_id
+            for border in borders
+            if border.entry_id not in self._addresses and border.unique_id
+        }
+        routers.extend(
+            _observed_border_routers(self.hass, nodes + routers, registered, pending_agent_ids)
+        )
         for router in routers:
             if (record := registered.get(router.key)) and record.name_by_user:
                 router.name = record.name_by_user

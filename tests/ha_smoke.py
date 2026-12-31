@@ -27,6 +27,7 @@ from zeroconf.asyncio import AsyncServiceInfo, AsyncZeroconf
 
 DOMAIN = "thread_rssi"
 ROOT = Path(__file__).resolve().parents[1]
+APPLE_AGENT_ID = "0123456789abcdef0123456789abcdef"
 
 
 @asynccontextmanager
@@ -41,6 +42,7 @@ async def thread_cache(hass, address):
             addresses=[bytes([192, 0, 2, 1])],
             port=9988,
             properties={
+                "id": bytes.fromhex(APPLE_AGENT_ID),
                 "mn": "Apple TV",
                 "vn": "Apple Inc.",
                 "xa": bytes.fromhex(address),
@@ -517,6 +519,7 @@ async def exercise(hass):
         entries.async_update_entry(entry, data={})
         late = SimpleNamespace(
             entry_id="late",
+            unique_id=None,
             title="Late",
             state=ConfigEntryState.SETUP_RETRY,
             runtime_data=otbr.runtime_data,
@@ -559,15 +562,32 @@ async def exercise(hass):
         assert unknown["peer_role"] == "unknown"
         address = "0000000000000013"
         async with thread_cache(hass, address):
-            apple = SimpleNamespace(extended_address=address)
+            # An advertisement alone must never introduce a new device.
+            neighbor["0"] = int.from_bytes(router, "big")
+            await entry.runtime_data.async_refresh()
+            assert address not in entry.runtime_data.data
+            neighbor["0"] = 19
+            neighbor["13"] = True
+            await entry.runtime_data.async_refresh()
+            assert address not in entry.runtime_data.data
+            neighbor["13"] = False
+            apple = SimpleNamespace(
+                extended_address=address,
+                model_name=None,
+                vendor_name=None,
+                border_agent_id=None,
+                unconfigured=False,
+            )
             with patch.object(discovery, "async_read_zeroconf_cache", return_value=[apple, apple]):
                 await entry.runtime_data.async_refresh()
                 assert len(router_states()) == 2
-            otbrs.append(
-                SimpleNamespace(
-                    entry_id="pending", title="Pending", state=ConfigEntryState.SETUP_RETRY
-                )
+            pending = SimpleNamespace(
+                entry_id="pending",
+                title="Pending",
+                state=ConfigEntryState.SETUP_RETRY,
+                unique_id=None,
             )
+            otbrs.append(pending)
             await entry.runtime_data.async_refresh()
             await hass.async_block_till_done()
             assert not registry.async_get_device_by_identifier((DOMAIN, address), entry.entry_id)
@@ -581,6 +601,59 @@ async def exercise(hass):
             assert readings(node_id, "Apple TV", unknown["peer_id"]) == expected
             tv_device = registry.async_get_device_by_identifier((DOMAIN, address), entry.entry_id)
             assert tv_device and not await async_remove_config_entry_device(hass, entry, tv_device)
+
+            # The advertisement persists while the only observer changes peers or times out.
+            neighbor["0"] = int.from_bytes(router, "big")
+            await entry.runtime_data.async_refresh()
+            quiet = hass.states.get(tv.entity_id)
+            assert quiet.state == "unmeasured" and quiet.attributes["radio_neighbors"] == 0
+            assert quiet.attributes["weakest_rssi"] is None and not quiet.attributes["links"]
+            assert not readings(node_id, "Apple TV", unknown["peer_id"])
+            otbrs.append(pending)
+            await entry.runtime_data.async_refresh()
+            assert hass.states.get(tv.entity_id).state == "unmeasured"
+            pending.unique_id = APPLE_AGENT_ID
+            await entry.runtime_data.async_refresh()
+            assert address not in entry.runtime_data.data
+            otbrs.pop()
+
+            read.side_effect = TimeoutError
+            assert await entries.async_reload(entry.entry_id)
+            await hass.async_block_till_done()
+            assert hass.states.get(node.entity_id).state == "timeout"
+            assert hass.states.get(tv.entity_id).state == "unmeasured"
+            assert hass.states.get(tv.entity_id).attributes["thread_rssi_id"] == unknown["peer_id"]
+            read.side_effect = None
+
+            # A known radio can lose its model name, but still needs a unique advertisement.
+            with patch.object(discovery, "async_read_zeroconf_cache", return_value=[apple]):
+                await entry.runtime_data.async_refresh()
+                assert hass.states.get(tv.entity_id).attributes["device"] == "Apple TV"
+            inactive = SimpleNamespace(extended_address=address, unconfigured=True)
+            for records in ([], [apple, apple], [inactive]):
+                with patch.object(discovery, "async_read_zeroconf_cache", return_value=records):
+                    await entry.runtime_data.async_refresh()
+                    assert hass.states.get(tv.entity_id).state == "unavailable"
+
+            # A configured router takes precedence when its radio address is known.
+            otbr.runtime_data.get_extended_address.return_value = bytes.fromhex(address)
+            await entry.runtime_data.async_refresh()
+            assert len(router_states()) == 2 and address not in entry.runtime_data.data
+            otbr.runtime_data.get_extended_address.return_value = router
+
+            # A child report can supply a current reading for an already identified router.
+            neighbor["0"] = 19
+            neighbor["13"] = True
+            await entry.runtime_data.async_refresh()
+            child_report = hass.states.get(tv.entity_id)
+            assert child_report.state == "unmeasured" and not child_report.attributes["links"]
+            assert child_report.attributes["radio_neighbors"] == 1
+            assert child_report.attributes["weakest_rssi"] == -64
+            neighbor["13"] = False
+            await entry.runtime_data.async_refresh()
+            assert hass.states.get(tv.entity_id).attributes["weakest_rssi"] == -64
+            assert readings(node_id, "Apple TV", unknown["peer_id"]) == expected
+
             with patch.object(discovery, "async_read_zeroconf_cache", side_effect=OSError()):
                 await entry.runtime_data.async_refresh()
             assert entry.runtime_data.last_update_success and len(router_states()) == 2
@@ -594,7 +667,9 @@ async def exercise(hass):
 
         # Matching titles or unreadable addresses are not evidence of duplicate radios.
         otbrs[:] = [
-            SimpleNamespace(entry_id=key, title="Hub", state=ConfigEntryState.SETUP_RETRY)
+            SimpleNamespace(
+                entry_id=key, title="Hub", state=ConfigEntryState.SETUP_RETRY, unique_id=None
+            )
             for key in ("first", "second")
         ]
         await entry.runtime_data.async_refresh()
