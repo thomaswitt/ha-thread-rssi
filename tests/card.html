@@ -183,8 +183,8 @@
     const first = find(".device");
     check(count() === 10 && root.textContent.includes("0%"), "Rows and zero error rate");
     check(find("select").value === "type" && headings().length === 5 &&
-      headings().every((text, i) => text.includes(categoryNames[i]) && text.includes([2, 2, 1, 1, 2][i])),
-      "Type is the default and headings count visible devices, not links");
+      headings().every((text, i) => text === categoryNames[i] + " (" + [2, 2, 1, 1, 2][i] + ")"),
+      "Type is the default and each group name includes its visible device count");
     check(devices().join("|") === "Gallery hub|Studio hub|Desk lamp|Patio socket|Window shades|Plant sensor|Door sensor|Hall switch" &&
       root.querySelectorAll("tbody").length === 8, "Include peer-reported border routers and offline repeaters");
     check(root.querySelectorAll(".device").length === 8 && find(".source").rowSpan === 2, "One source label per device");
@@ -246,8 +246,8 @@
     check(count() === 3 && root.querySelectorAll(".device").length === 2 && issues().textContent.includes("0"),
       "Search keeps matching links in groups and updates the Issues count");
     sortBy("type");
-    check(headings().length === 2 && headings()[0].includes("Border routers") && headings()[1].includes("Repeaters"),
-      "Search hides empty categories when returning to Type");
+    check(headings().join("|") === "Border routers (1)|Repeaters (1)",
+      "Search hides empty groups and counts each matching device once even with two links");
     const entities = {
       "sensor.blinds": { device_id:"shade" }, "cover.window": { device_id:"shade" },
       "sensor.plant": { device_id:"alarm" }, "binary_sensor.fire": { device_id:"alarm" },

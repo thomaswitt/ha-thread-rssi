@@ -1400,7 +1400,7 @@
           const icon = el("ha-icon");
           icon.setAttribute("icon", typeIcons[type]);
           icon.setAttribute("aria-hidden", "true");
-          const title = el("th", "", el("div", "", icon, t.types[type], el("span", "", String(counts.get(type)))));
+          const title = el("th", "", el("div", "", icon, t.types[type] + " (" + counts.get(type) + ")"));
           title.colSpan = 6;
           body.prepend(el("tr", "type-heading", title));
           counts.delete(type);
@@ -1527,7 +1527,6 @@
       color:color-mix(in srgb,var(--muted) 72%,var(--primary-text-color,#202933)); }
     .type-heading div { display:flex; gap:7px; align-items:center; font-weight:550; letter-spacing:.2px; }
     .type-heading ha-icon { --mdc-icon-size:15px; width:15px; height:15px; display:inline-flex; }
-    .type-heading span { margin-left:auto; font-variant-numeric:tabular-nums; }
     .reading:hover, .reading:focus-within, .issue-toggle:hover, .metric:hover,
     .router-summary:hover, .router-link:hover { background:var(--wash); }
     .device { text-align:left; overflow-wrap:anywhere; font-weight:550; }
